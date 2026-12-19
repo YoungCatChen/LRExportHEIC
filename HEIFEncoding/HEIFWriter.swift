@@ -18,9 +18,16 @@ public func writeHEIF(
   }
 
   let context = CIContext()
-  let temporaryURL = url.deletingLastPathComponent().appendingPathComponent(
-    ".\(url.lastPathComponent).\(UUID().uuidString).tmp")
-  defer { try? FileManager.default.removeItem(at: temporaryURL) }
+  func temporarySibling(_ suffix: String) -> URL {
+    url.deletingLastPathComponent().appendingPathComponent(
+      ".\(url.lastPathComponent).\(UUID().uuidString).\(suffix)")
+  }
+  let encodedURL = temporarySibling("encoded.tmp")
+  let finishedURL = temporarySibling("tmp")
+  defer {
+    try? FileManager.default.removeItem(at: encodedURL)
+    try? FileManager.default.removeItem(at: finishedURL)
+  }
 
   let primaryImage: CIImage
   let isHDR: Bool
@@ -53,12 +60,18 @@ public func writeHEIF(
 
   try writeCoreImageHEIF(
     primaryImage,
-    to: temporaryURL,
+    to: encodedURL,
     outputBitDepth: request.outputBitDepth,
     outputColorSpace: request.outputColorSpace,
     quality: quality,
     options: options,
     context: context)
+
+  if let sourceMetadata = request.sourceMetadata {
+    try copyHEIF(from: encodedURL, to: finishedURL, merging: sourceMetadata)
+  } else {
+    try FileManager.default.moveItem(at: encodedURL, to: finishedURL)
+  }
 
   if verbose {
     print("Output URL: \(url)")
@@ -67,7 +80,58 @@ public func writeHEIF(
     print("Output bit depth: \(request.outputBitDepth.rawValue)")
     print("Output HDR: \(isHDR)")
   }
-  try replaceItem(at: url, withItemAt: temporaryURL)
+  try replaceItem(at: url, withItemAt: finishedURL)
+}
+
+/// Losslessly copies an encoded HEIF while merging the source rendition's
+/// metadata. The ImageIO copy operation preserves the primary bitstream and
+/// embedded gain map without rendering either image again.
+private func copyHEIF(
+  from sourceURL: URL,
+  to destinationURL: URL,
+  merging metadata: CGImageMetadata
+) throws {
+  guard
+    let source = CGImageSourceCreateWithURL(sourceURL as CFURL, nil),
+    let sourceType = CGImageSourceGetType(source),
+    let destination = CGImageDestinationCreateWithURL(
+      destinationURL as CFURL,
+      sourceType,
+      1,
+      nil)
+  else {
+    throw HEIFEncodingError.metadataCopyFailed(
+      "could not open \(sourceURL.path)")
+  }
+
+  guard
+    let outputMetadata = CGImageMetadataCreateMutableCopy(metadata),
+    CGImageMetadataSetValueWithPath(
+      outputMetadata,
+      nil,
+      "dc:format" as CFString,
+      "image/heic" as CFString)
+  else {
+    throw HEIFEncodingError.metadataCopyFailed("could not set dc:format")
+  }
+
+  let options: [CFString: Any] = [
+    kCGImageDestinationMetadata: outputMetadata,
+    kCGImageDestinationMergeMetadata: true,
+  ]
+  var unmanagedError: Unmanaged<CFError>?
+  guard
+    CGImageDestinationCopyImageSource(
+      destination,
+      source,
+      options as CFDictionary,
+      &unmanagedError)
+  else {
+    let reason =
+      unmanagedError?.takeRetainedValue().localizedDescription
+      ?? "ImageIO did not provide an error"
+    throw HEIFEncodingError.metadataCopyFailed(reason)
+  }
 }
 
 private func writeCoreImageHEIF(

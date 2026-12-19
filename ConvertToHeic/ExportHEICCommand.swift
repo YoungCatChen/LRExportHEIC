@@ -1,6 +1,7 @@
 import ConsoleKit
 import CoreImage
 import Foundation
+import ImageIO
 
 #if SWIFT_PACKAGE
   import HEIFEncoding
@@ -168,7 +169,9 @@ struct ExportHEICCommand: Command {
     let request = HEIFEncodingRequest(
       representation: representation,
       outputBitDepth: outputBitDepth,
-      outputColorSpace: outputColorSpace)
+      outputColorSpace: outputColorSpace,
+      sourceMetadata: Self.readMetadata(
+        from: signature.sdrFromURL ?? signature.hdrFromURL!))
     if signature.verbose {
       context.console.print("Output representation: \(representationName)")
       context.console.print("Source primary bit depth: \(sourceBitDepth)")
@@ -208,6 +211,13 @@ struct ExportHEICCommand: Command {
         ])
     }
     return CIImage(contentsOf: url)
+  }
+
+  private static func readMetadata(from url: URL) -> CGImageMetadata? {
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, nil) else {
+      return nil
+    }
+    return CGImageSourceCopyMetadataAtIndex(source, 0, nil)
   }
 
   private static func hdrOutputColorSpace(

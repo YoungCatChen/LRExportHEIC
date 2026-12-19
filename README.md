@@ -59,6 +59,9 @@ There are two main benefits of HEIC/HEIF:
 - The files contain HEIF/HEIC data, but retain the filename extension assigned
   by Lightroom (normally `.jpg`). This is required for the export filter to
   fulfill Lightroom's requested destination path correctly.
+- EXIF and XMP metadata, including IPTC fields represented in XMP, are copied
+  from Lightroom's rendered file after Lightroom applies the selected metadata
+  and privacy options.
 
 The plugin also adds a new item under “Export To” named “Export HEIC”.
 This does nothing more than hide the original “File Settings” panel so

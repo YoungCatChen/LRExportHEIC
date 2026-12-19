@@ -1,5 +1,6 @@
 import CoreImage
 import Foundation
+import ImageIO
 
 public enum HEIFBitDepth: Int {
   case eight = 8
@@ -21,15 +22,18 @@ public struct HEIFEncodingRequest {
   public let representation: HEIFRepresentation
   public let outputBitDepth: HEIFBitDepth
   public let outputColorSpace: CGColorSpace
+  public let sourceMetadata: CGImageMetadata?
 
   public init(
     representation: HEIFRepresentation,
     outputBitDepth: HEIFBitDepth,
-    outputColorSpace: CGColorSpace
+    outputColorSpace: CGColorSpace,
+    sourceMetadata: CGImageMetadata? = nil
   ) {
     self.representation = representation
     self.outputBitDepth = outputBitDepth
     self.outputColorSpace = outputColorSpace
+    self.sourceMetadata = sourceMetadata
   }
 }
 
@@ -37,6 +41,7 @@ public enum HEIFEncodingError: Error, CustomStringConvertible {
   case adaptiveHDRRequiresMacOS15
   case imageDimensionsDoNotMatch(CGSize, CGSize)
   case invalidCompressionQuality(Double)
+  case metadataCopyFailed(String)
 
   public var description: String {
     switch self {
@@ -48,6 +53,8 @@ public enum HEIFEncodingError: Error, CustomStringConvertible {
         + "\(alternateSize.width)x\(alternateSize.height)"
     case .invalidCompressionQuality(let quality):
       return "Compression quality must be between 0 and 1; received \(quality)"
+    case .metadataCopyFailed(let reason):
+      return "Could not copy image metadata: \(reason)"
     }
   }
 }

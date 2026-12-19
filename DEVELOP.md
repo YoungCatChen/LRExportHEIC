@@ -31,6 +31,12 @@ Here is roughly what happens:
   compresses an RGB ISO gain map. It does not synthesize the SDR rendition by
   tone-mapping HDR. File-size search repeats this native final encoding at each
   candidate quality.
+- After encoding, the helper uses ImageIO's lossless image-source copy to merge
+  EXIF and XMP, including IPTC fields represented in XMP, from the primary
+  Lightroom rendition. This preserves the primary HEVC bitstream and gain map
+  while honoring metadata and privacy filtering that Lightroom already
+  applied. The XMP `dc:format` value is updated from `image/tiff` to
+  `image/heic`.
 - The encoded HEIF file is written to the exact destination path supplied by
   Lightroom. Its filename therefore normally retains a `.jpg` extension even
   though the file contents are HEIF; changing the path would leave Lightroom's

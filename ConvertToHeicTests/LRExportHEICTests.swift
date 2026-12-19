@@ -201,6 +201,56 @@ final class LRExportHEICTests: XCTestCase {
     XCTAssertNotNil(try gainMapDescription(of: outputURL))
   }
 
+  func testPreservesMetadataAndAdaptiveHDRGainMap() throws {
+    guard #available(macOS 15.0, *) else {
+      throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
+    }
+    let outputURL = temporaryDirectory.appendingPathComponent(
+      "metadata-hdr.heic")
+    let metadata = CGImageMetadataCreateMutable()
+    XCTAssertTrue(
+      CGImageMetadataSetValueWithPath(
+        metadata,
+        nil,
+        "xmp:Label" as CFString,
+        "LRExportHEIC metadata test" as CFString))
+    XCTAssertTrue(
+      CGImageMetadataSetValueWithPath(
+        metadata,
+        nil,
+        "dc:format" as CFString,
+        "image/tiff" as CFString))
+    let baseRequest = try makeRequest(
+      outputBitDepth: .ten,
+      hdrImage: makeHDRImage())
+    let request = HEIFEncodingRequest(
+      representation: baseRequest.representation,
+      outputBitDepth: baseRequest.outputBitDepth,
+      outputColorSpace: baseRequest.outputColorSpace,
+      sourceMetadata: metadata)
+
+    try writeHEIF(
+      request,
+      to: outputURL,
+      quality: 0.9,
+      verbose: false)
+
+    XCTAssertNotNil(try gainMapDescription(of: outputURL))
+    let outputMetadata = try primaryMetadata(of: outputURL)
+    XCTAssertEqual(
+      CGImageMetadataCopyStringValueWithPath(
+        outputMetadata,
+        nil,
+        "xmp:Label" as CFString) as String?,
+      "LRExportHEIC metadata test")
+    XCTAssertEqual(
+      CGImageMetadataCopyStringValueWithPath(
+        outputMetadata,
+        nil,
+        "dc:format" as CFString) as String?,
+      "image/heic")
+  }
+
   func testRejectsMismatchedAdaptiveHDRGeometry() throws {
     guard #available(macOS 15.0, *) else {
       throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
@@ -354,6 +404,12 @@ final class LRExportHEICTests: XCTestCase {
       pixelFormat: try XCTUnwrap(
         (description["PixelFormat" as CFString] as? NSNumber)?.uint32Value)
     )
+  }
+
+  private func primaryMetadata(of url: URL) throws -> CGImageMetadata {
+    let source = try imageSource(for: url)
+    return try XCTUnwrap(
+      CGImageSourceCopyMetadataAtIndex(source, 0, nil))
   }
 
   private func imageSource(for url: URL) throws -> CGImageSource {

@@ -28,7 +28,7 @@ There are two main benefits of HEIC/HEIF:
 - Download the ZIP file from the
   [latest release](https://github.com/YoungCatChen/LRExportHEIC/releases/latest).
   - Alternatively, download it from
-    [Adobe Exchange](https://exchange.adobe.com/apps/cc/108244/export-heic).
+    [Adobe Exchange](https://exchange.adobe.com/apps/cc/108244/export-heic-heif).
 - Unzip it to reveal the `ExportHEIC.lrplugin` file. Place it in a place that
   you won’t delete.
 - Open Lightroom Classic. From the `File` menu, open the `Plug-in Manager`.
@@ -37,38 +37,38 @@ There are two main benefits of HEIC/HEIF:
 
 ## Usage
 
-- Select images and start the export like normal (e.g. Right click + Export).
-- Select `Export HEIC` from the `Export To` menu at the top of the export
-  dialog. Export is disabled while the `Export HEIC` Post-Process Action is
-  also inserted.
-- Lightroom's filename example may end in `.tif` because its SDK requires the
-  service to request a supported intermediate format. The file written by this
-  destination ends in `.heic`; the notice at the top of the dialog calls out
-  this limitation.
-- You will see a new panel named "HEIC settings" at the bottom. Note that the
-  regular File Settings panel is hidden because its settings are replaced by
-  the options in the “HEIC settings” panel.
-- Adjust the settings based on desired quality or file-size. Optionally, adjust
-  the bit depth and color space settings.
-- Optionally enable `HDR Output` for HDR (high dynamic range) photos. The HDR
-  mode can store an SDR (standard dynamic range) primary with an HDR gain map,
-  or a native HDR primary without a map.
+- Select your photos and export as usual (for example, right-click and choose
+  `Export`).
+- At the top of the export dialog, set `Export To` to `Export HEIC`.
+- The `File Settings` panel goes away, and a “HEIC Settings” panel shows up at
+  the bottom. Pick a quality, or a file size limit, and the bit depth and
+  color space you want.
+- For HDR photos, turn on `HDR Output`. You can save an SDR image with an HDR
+  gain map (recommended), or an HDR image only.
 
 ![Example image quality settings](docs/assets/by-quality.png)
 
 ![Example file-size settings](docs/assets/by-filesize.png)
 
-- Click `Export`. Your export should proceed like normal, and you will find
-  `.heic` files at the location you selected.
-- Export location, file naming, `Existing Files`, and `Add to This Catalog`
-  (including stacking) apply to the final `.heic` files.
-- EXIF and XMP metadata, including IPTC fields represented in XMP, are copied
-  from Lightroom's rendered file after Lightroom applies the selected metadata
-  and privacy options.
+- Click `Export`. You'll get `.heic` files wherever you told Lightroom to put
+  them.
 
-The legacy `Export HEIC` Post-Process Action remains available for existing
-presets that export to `Hard Drive`. Files created that way contain HEIF/HEIC
-data but retain the extension assigned by Lightroom, normally `.jpg`.
+Good to know:
+
+- The filename example in the dialog ends in `.tif`. That's expected:
+  Lightroom renders a TIFF first, and the plugin turns it into HEIC. The files
+  you get end in `.heic`.
+- Export Location, File Naming, `Existing Files`, and `Add to This Catalog`
+  (stacking included) work as usual, on the `.heic` files.
+- Metadata comes along too. Whatever EXIF, XMP, and IPTC Lightroom would
+  include under your Metadata settings ends up in the HEIC file.
+- Don't insert the `Export HEIC` Post-Process Action at the same time.
+  Lightroom greys out the `Export` button until you remove it.
+
+Coming from v2.2 or earlier? The Post-Process Action still works for presets
+that export to `Hard Drive`, but those files keep Lightroom's extension
+(usually `.jpg`) even though they contain HEIC data. If an old preset has both
+`Export To: Export HEIC` and the Post-Process Action, just remove the action.
 
 ## Compatibility
 

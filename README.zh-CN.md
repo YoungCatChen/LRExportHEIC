@@ -26,7 +26,7 @@ HEIC/HEIF 主要有两项优势：
 
 - 从[最新版本](https://github.com/YoungCatChen/LRExportHEIC/releases/latest)
   下载 ZIP 文件。
-  - 也可以从 [Adobe Exchange](https://exchange.adobe.com/apps/cc/108244/export-heic)
+  - 也可以从 [Adobe Exchange](https://exchange.adobe.com/apps/cc/108244/export-heic-heif)
     下载。
 - 解压后会得到 `ExportHEIC.lrplugin` 文件。请将它放在不会被误删的位置。
 - 打开 Lightroom Classic，从“文件”菜单进入“增效工具管理器”。
@@ -34,33 +34,34 @@ HEIC/HEIF 主要有两项优势：
 
 ## 使用方法
 
-- 选择图像并像往常一样开始导出（例如右键选择“导出”）。
-- 在导出窗口顶部的“导出到”菜单中选择“导出 HEIC”。如果同时插入了
-  “导出 HEIC”后期处理动作，“导出”按钮会被禁用。
-- 由于 Lightroom SDK 要求插件请求一种受支持的中间格式，文件名示例可能以
-  `.tif` 结尾；此导出位置实际写入的文件以 `.heic` 结尾。窗口顶部的提示会
-  说明这一限制。
-- 窗口底部会出现新的“HEIC 设置”面板。此时 Lightroom 原有的“文件设置”
-  面板会被隐藏，其设置由“HEIC 设置”面板中的选项取代。
-- 按照所需的图像质量或文件大小调整设置，也可以调整位深和色彩空间。
-- 对于 HDR（高动态范围）照片，可以启用“HDR 输出”。HDR 模式既可以保存
-  带 HDR 增益图的 SDR（标准动态范围）主图，也可以保存不带增益图的原生 HDR
-  主图。
+- 选好照片，像平时一样导出（比如右键选“导出”）。
+- 在导出窗口最上面，把“导出到”改成“导出 HEIC”。
+- 这时“文件设置”面板会消失，底部多出一个“HEIC 设置”面板。在这里选质量
+  或者文件大小上限，再选位深和色彩空间。
+- HDR 照片可以勾上“HDR 输出”。可以存成带 HDR 增益图的 SDR 图（推荐），
+  也可以只存 HDR 图。
 
-![图像质量设置示例](docs/assets/by-quality.png)
+![图像质量设置示例](docs/assets/by-quality.zh-CN.png)
 
-![文件大小设置示例](docs/assets/by-filesize.png)
+![文件大小设置示例](docs/assets/by-filesize.zh-CN.png)
 
-- 点击“导出”。导出过程与平时相同，完成后可在所选位置找到
-  `.heic` 文件。
-- 导出位置、文件命名、“现有文件”和“添加到此目录”（包括堆叠）都作用于
-  最终的 `.heic` 文件。
-- Lightroom 应用所选的元数据和隐私选项后，插件会从渲染文件复制 EXIF 和
-  XMP 元数据，其中包括以 XMP 表示的 IPTC 字段。
+- 点“导出”，就会在你选的位置得到 `.heic` 文件。
 
-为了兼容现有预设，插件仍保留“导出 HEIC”后期处理动作。通过它导出到
-“硬盘”时，文件内部为 HEIF/HEIC 数据，但仍会保留 Lightroom 指定的
-扩展名（通常为 `.jpg`）。
+需要注意的几点：
+
+- 窗口里的文件名示例会以 `.tif` 结尾，这是正常的：Lightroom 先渲染一份
+  TIFF，插件再把它转成 HEIC，最后得到的文件是 `.heic`。
+- “导出位置”“文件命名”“现有文件”和“添加到此目录”（包括堆叠）都照常
+  工作，作用在 `.heic` 文件上。
+- 元数据也会带过去：按你在“元数据”里的设置，Lightroom 会写进去的 EXIF、
+  XMP 和 IPTC 都会保留在 HEIC 文件里。
+- 不要同时插入“导出 HEIC”后期处理动作，否则 Lightroom 会把“导出”按钮
+  变灰，去掉它就好了。
+
+从 v2.2 或更早版本升级？后期处理动作还能继续用在导出到“硬盘”的预设里，
+不过这样导出的文件虽然是 HEIC 内容，扩展名还是 Lightroom 给的（一般是
+`.jpg`）。如果旧预设既把“导出到”设成了“导出 HEIC”，又插了后期处理动作，
+把后期处理动作去掉就行。
 
 ## 兼容性
 

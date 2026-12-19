@@ -38,12 +38,16 @@ There are two main benefits of HEIC/HEIF:
 ## Usage
 
 - Select images and start the export like normal (e.g. Right click + Export).
-- You will see a new “Post-Process Action” in the lower left corner of the
-  export dialog, which you will need to highlight and then click `Insert`.
+- Select `Export HEIC` from the `Export To` menu at the top of the export
+  dialog. Export is disabled while the `Export HEIC` Post-Process Action is
+  also inserted.
+- Lightroom's filename example may end in `.tif` because its SDK requires the
+  service to request a supported intermediate format. The file written by this
+  destination ends in `.heic`; the notice at the top of the dialog calls out
+  this limitation.
 - You will see a new panel named "HEIC settings" at the bottom. Note that the
-  regular File Settings panel is unused at this point; all settings made in
-  that panel will be overridden by any setting you choose in the
-  “HEIC settings” panel.
+  regular File Settings panel is hidden because its settings are replaced by
+  the options in the “HEIC settings” panel.
 - Adjust the settings based on desired quality or file-size. Optionally, adjust
   the bit depth and color space settings.
 - Optionally enable `HDR Output` for HDR (high dynamic range) photos. The HDR
@@ -55,18 +59,16 @@ There are two main benefits of HEIC/HEIF:
 ![Example file-size settings](docs/assets/by-filesize.png)
 
 - Click `Export`. Your export should proceed like normal, and you will find
-  your files at the location you selected.
-- The files contain HEIF/HEIC data, but retain the filename extension assigned
-  by Lightroom (normally `.jpg`). This is required for the export filter to
-  fulfill Lightroom's requested destination path correctly.
+  `.heic` files at the location you selected.
+- Export location, file naming, `Existing Files`, and `Add to This Catalog`
+  (including stacking) apply to the final `.heic` files.
 - EXIF and XMP metadata, including IPTC fields represented in XMP, are copied
   from Lightroom's rendered file after Lightroom applies the selected metadata
   and privacy options.
 
-The plugin also adds a new item under “Export To” named “Export HEIC”.
-This does nothing more than hide the original “File Settings” panel so
-you don't accidentally make changes there instead of the “HEIC settings” panel.
-However, this is entirely optional and is only a cosmetic change.
+The legacy `Export HEIC` Post-Process Action remains available for existing
+presets that export to `Hard Drive`. Files created that way contain HEIF/HEIC
+data but retain the extension assigned by Lightroom, normally `.jpg`.
 
 ## Compatibility
 

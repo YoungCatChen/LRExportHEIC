@@ -9,6 +9,7 @@
 "$$$/LRExportHEIC/HDRMode/Native=仅 HDR 主图"
 
 "$$$/LRExportHEIC/UI/Settings=HEIC 设置"
+"$$$/LRExportHEIC/UI/OutputSection=HEIC 输出"
 "$$$/LRExportHEIC/UI/Encoding=编码"
 "$$$/LRExportHEIC/UI/Quality=质量："
 "$$$/LRExportHEIC/UI/LimitFileSize=文件大小限制为："
@@ -22,7 +23,9 @@
 "$$$/LRExportHEIC/UI/GainMapLimit=受 ImageIO 限制，增益图的最低质量为 90%，并且始终以每分量 8 位编码。"
 "$$$/LRExportHEIC/UI/Diagnostics=诊断"
 "$$$/LRExportHEIC/UI/KeepIntermediates=保留中间文件"
-"$$$/LRExportHEIC/UI/KeepIntermediatesTooltip=保留 Lightroom 渲染的编码器输入文件，并将其放在输出文件旁以供检查。"
+"$$$/LRExportHEIC/UI/KeepIntermediatesTooltip=保留 Lightroom 渲染的编码器输入文件，并导出设置以供检查。"
+"$$$/LRExportHEIC/UI/RemoveFilter=请移除“导出 HEIC”后期处理动作；“导出 HEIC”本身已会写出 HEIC 文件。"
+"$$$/LRExportHEIC/UI/ServiceDescription=下方的文件名示例可能以 .tif 结尾，因为 Lightroom 会渲染一份中间 TIFF；实际导出的文件将以 .heic 结尾。"
 
 "$$$/LRExportHEIC/Rendition/PrimarySDR=SDR 主图"
 "$$$/LRExportHEIC/Rendition/PrimaryHDR=HDR 主图"
@@ -39,7 +42,21 @@
 "$$$/LRExportHEIC/Error/ProcessingFailed=渲染处理失败：^1"
 "$$$/LRExportHEIC/Error/MissingAlternatePath=缺少备选图像的渲染路径"
 "$$$/LRExportHEIC/Error/CreateTempDirectory=无法创建临时目录：^1"
+"$$$/LRExportHEIC/Error/CopyIntermediate=无法将 ^1 复制到 ^2：^3"
+"$$$/LRExportHEIC/Error/UnknownDestination=不支持的导出位置：^1"
+"$$$/LRExportHEIC/Error/AddToCatalog=已导出 ^1，但无法将其添加到目录：^2"
+"$$$/LRExportHEIC/Error/ExpectedFile=期望找到文件，但该路径存在其他类型的文件系统项：^1"
 
 "$$$/LRExportHEIC/Status/Exported=已将 HEIC 导出到 ^1"
 "$$$/LRExportHEIC/Status/IntermediateTIFFs=；中间 TIFF 文件：^1"
 
+"$$$/LRExportHEIC/Service/ProgressOne=正在导出 1 张 HEIC 照片"
+"$$$/LRExportHEIC/Service/ProgressMany=正在导出 ^1 张 HEIC 照片"
+"$$$/LRExportHEIC/Catalog/AddPhoto=添加导出的 HEIC"
+
+"$$$/LRExportHEIC/Collision/Title=导出文件时出现问题"
+"$$$/LRExportHEIC/Collision/Message=下列 HEIC 文件已经存在。"
+"$$$/LRExportHEIC/Collision/Question=您希望覆盖现有文件、跳过现有文件，还是重命名导出的文件以避免冲突？"
+"$$$/LRExportHEIC/Collision/Overwrite=覆盖"
+"$$$/LRExportHEIC/Collision/Skip=跳过"
+"$$$/LRExportHEIC/Collision/Rename=使用唯一名称"

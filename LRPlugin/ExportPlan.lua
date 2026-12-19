@@ -2,17 +2,6 @@ local LrPathUtils = import 'LrPathUtils'
 
 local Model = require 'Model'
 
----@class RenderProfile
----@field label string
----@field fileSuffix string?
----@field format string
----@field extensions table<string, boolean>
----@field bitDepth integer
----@field colorSpace string
----@field compressionMethod string
----@field enableHDRDisplay boolean
----@field maximumCompatibility boolean
-
 ---@class ExportPlan
 ---@field primaryProfile RenderProfile
 ---@field alternateProfile RenderProfile?
@@ -24,20 +13,36 @@ local Model = require 'Model'
 local ExportPlan = {}
 ExportPlan.__index = ExportPlan
 
+---@return string path
+local function converterPath()
+  return LrPathUtils.child(
+    _PLUGIN.path,
+    'ConverterWrapper.app/Contents/MacOS/ConvertToHeic'
+  )
+end
+
 ---@param value any
 ---@return string quotedValue
 local function shellQuote(value)
   return "'" .. tostring(value):gsub("'", "'\"'\"'") .. "'"
 end
 
+---@class RenderProfile
+---@field label string
+---@field format string
+---@field extensions table<string, boolean>
+---@field bitDepth integer
+---@field colorSpace string
+---@field compressionMethod string
+---@field enableHDRDisplay boolean
+---@field maximumCompatibility boolean
+
 ---@param colorSpace string
 ---@param label string
----@param fileSuffix string?
 ---@return RenderProfile
-local function makeSDRTIFFProfile(colorSpace, label, fileSuffix)
+local function makeSDRTIFFProfile(colorSpace, label)
   return {
     label = label,
-    fileSuffix = fileSuffix,
     format = 'TIFF',
     extensions = { tif = true, tiff = true },
     bitDepth = 16,
@@ -50,12 +55,10 @@ end
 
 ---@param colorSpace string
 ---@param label string
----@param fileSuffix string?
 ---@return RenderProfile
-local function makeHDRTIFFProfile(colorSpace, label, fileSuffix)
+local function makeHDRTIFFProfile(colorSpace, label)
   return {
     label = label,
-    fileSuffix = fileSuffix,
     format = 'TIFF',
     extensions = { tif = true, tiff = true },
     bitDepth = 16,
@@ -75,27 +78,23 @@ local function makeRenderProfiles(colorSpace, useHDR, hdrMode)
   if not useHDR then
     return makeSDRTIFFProfile(
       colorSpace.sdr,
-      LOC '$$$/LRExportHEIC/Rendition/PrimarySDR=primary SDR',
-      nil
+      LOC '$$$/LRExportHEIC/Rendition/PrimarySDR=primary SDR'
     ),
       nil
   elseif hdrMode == Model.hdrModes.hdrOnly then
     return makeHDRTIFFProfile(
       colorSpace.hdr,
-      LOC '$$$/LRExportHEIC/Rendition/PrimaryHDR=primary HDR',
-      nil
+      LOC '$$$/LRExportHEIC/Rendition/PrimaryHDR=primary HDR'
     ),
       nil
   end
   return makeSDRTIFFProfile(
     colorSpace.sdr,
-    LOC '$$$/LRExportHEIC/Rendition/PrimarySDR=primary SDR',
-    nil
+    LOC '$$$/LRExportHEIC/Rendition/PrimarySDR=primary SDR'
   ),
     makeHDRTIFFProfile(
       colorSpace.hdr,
-      LOC '$$$/LRExportHEIC/Rendition/HDRAlternate=HDR alternate',
-      'alternate-hdr'
+      LOC '$$$/LRExportHEIC/Rendition/HDRAlternate=HDR alternate'
     )
 end
 
@@ -116,9 +115,8 @@ end
 ---The plan owns Lightroom rendition profiles and the path-independent encoder
 ---command. Per-photo paths are added later without reinterpreting the UI state.
 ---@param properties table<string, any>
----@param converterPath string
 ---@return ExportPlan plan
-function ExportPlan.new(properties, converterPath)
+function ExportPlan.new(properties)
   local colorSpace = Model.colorSpaceFor(properties.HEICColorSpace)
   if properties.HEICUseHDR and not colorSpace.hdr then
     properties.HEICColorSpace = 'SRGB'
@@ -144,7 +142,7 @@ function ExportPlan.new(properties, converterPath)
     primaryArgument = '--hdr-from'
   end
 
-  local commandPrefix = shellQuote(converterPath)
+  local commandPrefix = shellQuote(converterPath())
     .. ' --verbose --output-bit-depth '
     .. tostring(properties.HEICBitDepth or 10)
 
@@ -202,10 +200,9 @@ function ExportPlan:makeAlternateSessionSettings(
   for key, value in pairs(sharedRenderSettings) do
     result[key] = value
   end
-  result.LR_export_destinationType = 'tempFolder'
+  result.LR_export_destinationType = 'specificFolder'
   result.LR_export_destinationPathPrefix = LrPathUtils.parent(destinationPath)
   result.LR_export_useSubfolder = false
-  result.LR_export_subfolderName = ''
   result.LR_collisionHandling = 'overwrite'
   result.LR_exportServiceProvider = 'com.adobe.ag.export.file'
   result.LR_reimportExportedPhoto = false

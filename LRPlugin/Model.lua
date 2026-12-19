@@ -1,11 +1,11 @@
+local Model = {}
+
 ---@class ColorSpaceSpec
 ---@field title string
 ---@field sdr string
 ---@field hdr? string
 ---@field output string
 ---@field hdrOutput? string
-
-local Model = {}
 
 ---@type table<string, ColorSpaceSpec>
 Model.colorSpaces = {

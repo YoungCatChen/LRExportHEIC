@@ -2,20 +2,19 @@ local LrFileUtils = import 'LrFileUtils'
 local LrPathUtils = import 'LrPathUtils'
 
 ---@class WorkingSpace
+---@field directory string
 ---@field primaryPath string
----@field alternatePath string?
+---@field alternatePath string
 ---@field logPath string
----@field private temporaryDirectory string?
+---@field primarySettingsPath string
+---@field alternateSettingsPath string
+---@field private keepFiles boolean
 local WorkingSpace = {}
 WorkingSpace.__index = WorkingSpace
 
----@return string path
-local function createTemporaryDirectory()
-  local tempRoot = LrPathUtils.getStandardFilePath('temp')
-  local leaf =
-    string.format('lr-export-heic-%d-%06d', os.time(), math.random(0, 999999))
-  local path = LrPathUtils.child(tempRoot, leaf)
-  LrFileUtils.createDirectory(path)
+---@param path string
+local function createDirectory(path)
+  LrFileUtils.createAllDirectories(path)
   if LrFileUtils.exists(path) ~= 'directory' then
     error(
       LOC(
@@ -24,60 +23,53 @@ local function createTemporaryDirectory()
       )
     )
   end
-  return path
 end
 
----Allocates stable paths for every file produced while processing a rendition.
+---Allocates one directory for every file produced while encoding a photo.
 ---
----Preserved intermediates live beside the final output; otherwise all working
----files share one temporary directory that can be removed as a unit.
----@param destinationPath string
+---Preserved intermediates live in a folder named after the final output;
+---otherwise the folder is temporary and removed as a unit.
+---@param outputPath string
 ---@param keepIntermediates boolean
----@param alternateFileSuffix string?
 ---@return WorkingSpace workingSpace
-function WorkingSpace.new(
-  destinationPath,
-  keepIntermediates,
-  alternateFileSuffix
-)
-  local primaryPath
-  local alternatePath
-  local logPath
-  local temporaryDirectory
-
+function WorkingSpace.new(outputPath, keepIntermediates)
+  local directory
   if keepIntermediates then
-    primaryPath = destinationPath .. '.intermediate.tif'
-    logPath = destinationPath .. '.encoder-output.log'
-    if alternateFileSuffix then
-      alternatePath = destinationPath
-        .. '.intermediate-'
-        .. alternateFileSuffix
-        .. '.tif'
+    directory = outputPath .. '-intermediates'
+    -- Start empty so files from an earlier export cannot be mistaken for
+    -- this one's.
+    if LrFileUtils.exists(directory) then
+      LrFileUtils.delete(directory)
     end
   else
-    temporaryDirectory = createTemporaryDirectory()
-    primaryPath = LrPathUtils.child(temporaryDirectory, 'primary.tif')
-    logPath = LrPathUtils.child(temporaryDirectory, 'encoder-output.log')
-    if alternateFileSuffix then
-      alternatePath = LrPathUtils.child(temporaryDirectory, 'alternate.tif')
-    end
+    directory = LrPathUtils.child(
+      LrPathUtils.getStandardFilePath('temp'),
+      string.format('lr-export-heic-%d-%06d', os.time(), math.random(0, 999999))
+    )
   end
+  createDirectory(directory)
 
   return setmetatable({
-    primaryPath = primaryPath,
-    alternatePath = alternatePath,
-    logPath = logPath,
-    temporaryDirectory = temporaryDirectory,
+    directory = directory,
+    primaryPath = LrPathUtils.child(directory, 'primary.tif'),
+    alternatePath = LrPathUtils.child(directory, 'alternate-hdr.tif'),
+    logPath = LrPathUtils.child(directory, 'encoder-output.log'),
+    primarySettingsPath = LrPathUtils.child(
+      directory,
+      'primary-export-settings.txt'
+    ),
+    alternateSettingsPath = LrPathUtils.child(
+      directory,
+      'alternate-export-settings.txt'
+    ),
+    keepFiles = keepIntermediates,
   }, WorkingSpace)
 end
 
----Deletes only temporary working files; user-requested intermediates remain.
+---Deletes temporary working files; user-requested intermediates remain.
 function WorkingSpace:cleanup()
-  if self.temporaryDirectory then
-    pcall(function()
-      LrFileUtils.delete(self.temporaryDirectory)
-    end)
-    self.temporaryDirectory = nil
+  if not self.keepFiles and LrFileUtils.exists(self.directory) then
+    pcall(LrFileUtils.delete, self.directory)
   end
 end
 

@@ -1,7 +1,10 @@
 local LrBinding = import 'LrBinding'
+local LrColor = import 'LrColor'
+local LrDialogs = import 'LrDialogs'
 local LrView = import 'LrView'
 
 local Model = require 'Model'
+local ServiceSettings = require 'ServiceSettings'
 
 local UI = {}
 local dialogObserver = {}
@@ -316,13 +319,124 @@ function UI.sectionForFilterInDialog(viewFactory, propertyTable)
             tooltip = LOC(
               '$$$/LRExportHEIC/UI/KeepIntermediatesTooltip=Preserves '
                 .. 'Lightroom-rendered encoder inputs next to the output '
-                .. 'for inspection.'
+                .. 'and dumps export settings for inspection.'
             ),
           },
         },
       },
     },
   }
+end
+
+---Builds the post-process action's section, which also warns when the
+---Export HEIC service is selected and the action must be removed.
+---@param viewFactory any
+---@param propertyTable table<string, any>
+---@return table
+function UI.sectionForFilter(viewFactory, propertyTable)
+  local section = UI.sectionForFilterInDialog(viewFactory, propertyTable)
+  table.insert(
+    section,
+    1,
+    viewFactory:static_text {
+      title = ServiceSettings.removeFilterMessage(),
+      text_color = LrColor(0.8, 0, 0),
+      visible = LrView.bind {
+        key = ServiceSettings.DIALOG_OPEN_KEY,
+        -- A view bound to nil keeps its default, which is visible.
+        transform = function(value)
+          return value == true
+        end,
+      },
+      fill_horizontal = 1,
+    }
+  )
+  return section
+end
+
+---Builds the HEIC settings section for the dedicated export service.
+---@param viewFactory any
+---@param propertyTable table<string, any>
+---@return table[]
+function UI.sectionsForBottomOfDialog(viewFactory, propertyTable)
+  return { UI.sectionForFilterInDialog(viewFactory, propertyTable) }
+end
+
+---Explains Lightroom's unavoidable TIFF filename preview.
+---@param viewFactory any
+---@param propertyTable table<string, any>
+---@return table[]
+function UI.sectionsForTopOfDialog(viewFactory, propertyTable)
+  return {
+    {
+      title = LOC '$$$/LRExportHEIC/UI/OutputSection=HEIC Output',
+      viewFactory:static_text {
+        title = LOC(
+          '$$$/LRExportHEIC/UI/ServiceDescription=The filename example below '
+            .. 'may end in .tif because Lightroom renders an intermediate TIFF. '
+            .. 'The exported file will end in .heic.'
+        ),
+        fill_horizontal = 1,
+        width_in_chars = 72,
+        height_in_lines = -1,
+      },
+    },
+  }
+end
+
+---Shows the HEIC equivalent of Lightroom's "files already exist" prompt.
+---@param existingPaths string[]
+---@return string handling 'overwrite', 'skip', 'rename', or 'cancel'.
+function UI.askCollision(existingPaths)
+  local f = LrView.osFactory()
+  local function finish(result)
+    return function(button)
+      LrDialogs.stopModalWithResult(button, result)
+    end
+  end
+  local result = LrDialogs.presentModalDialog {
+    title = LOC '$$$/LRExportHEIC/Collision/Title=Problem Exporting Files',
+    contents = f:column {
+      spacing = f:control_spacing(),
+      f:static_text {
+        title = LOC(
+          '$$$/LRExportHEIC/Collision/Message=The following HEIC files '
+            .. 'already exist.'
+        ),
+      },
+      f:scrolled_view {
+        width = 560,
+        height = 160,
+        f:static_text { title = table.concat(existingPaths, '\n') },
+      },
+      f:static_text {
+        title = LOC(
+          '$$$/LRExportHEIC/Collision/Question=Do you wish to overwrite the '
+            .. 'existing files, skip the existing files, or rename the '
+            .. 'exported files to avoid collision?'
+        ),
+        width_in_chars = 60,
+        height_in_lines = -1,
+      },
+    },
+    accessoryView = f:row {
+      f:push_button {
+        title = LOC '$$$/LRExportHEIC/Collision/Overwrite=Overwrite',
+        action = finish('overwrite'),
+      },
+      f:push_button {
+        title = LOC '$$$/LRExportHEIC/Collision/Skip=Skip',
+        action = finish('skip'),
+      },
+    },
+    actionVerb = LOC '$$$/LRExportHEIC/Collision/Rename=Use Unique Names',
+  }
+  if result == 'ok' then
+    return 'rename'
+  elseif result == 'overwrite' or result == 'skip' then
+    return result
+  end
+  return 'cancel'
 end
 
 return UI

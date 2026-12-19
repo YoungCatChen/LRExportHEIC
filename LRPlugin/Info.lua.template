@@ -6,13 +6,13 @@ return {
   LrPluginInfoProvider = 'PluginInfoProvider.lua',
   LrExportFilterProvider = {
     title = LOC '$$$/LRExportHEIC/PluginName=Export HEIC',
-    file = 'ExportHEIC.lua',
+    file = 'FilterProvider.lua',
     id = 'Export HEIC',
     supportsVideo = 'false',
   },
   LrExportServiceProvider = {
     title = LOC '$$$/LRExportHEIC/PluginName=Export HEIC',
-    file = 'ExportHEIC.lua',
+    file = 'ServiceProvider.lua',
     id = 'Export HEIC',
     supportsVideo = 'false',
   },

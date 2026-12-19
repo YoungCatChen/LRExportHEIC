@@ -4,18 +4,38 @@
 
 ## How does it work?
 
-The plugin creates what the Lightroom SDK calls an “Export post-process action”
-or an “Export Filter Provider”. As the name suggests, it allows the plugin to
-run some code after Lightroom has completed the initial processing of the image.
-Here is roughly what happens:
+The preferred path is an Export Service Provider (`ServiceProvider.lua`),
+which owns the final destination and writes real `.heic` files. The older
+Export Filter Provider (`FilterProvider.lua`) remains available for existing
+presets. Both hand one rendered photo at a time to `HeicEncoding.lua`, which
+renders the optional HDR alternate, runs the encoder, and cleans up.
 
-- Lightroom renders the image according to the user’s settings.
-- This plugin (ExportHEIC) starts executing and is provided with a list of
-  images and their export settings.
-- ExportHEIC creates a per-rendition working directory and asks Lightroom to
-  render the encoder inputs into it. According to the Lightroom SDK guide, the
-  plugin then becomes responsible for placing the final image in the originally
-  requested location and cleaning up the working directory.
+In service mode:
+
+- `updateExportSettings` saves the user's destination, naming, collision, and
+  catalog choices (`ServiceSettings.lua`) and makes Lightroom render a TIFF
+  staging file to a temporary folder, overwriting freely. Lightroom applies
+  those choices to the file it renders, but they belong to the final `.heic`.
+  - For “Choose folder later”, Lightroom asks for the folder before the
+    plug-in runs and does not pass the answer on, so the staging TIFF is
+    rendered into that folder under an `lrexportheic-staging-` prefix instead.
+- Before anything renders, `OutputPlanner.lua` maps every staging path to its
+  final `.heic` path, asks once about existing files, and skips photos that
+  should not be exported.
+- Each staging TIFF is encoded to its final path and deleted; the HEIC is then
+  added to the catalog if requested.
+
+In filter mode, `filterSettings` makes Lightroom render the primary TIFF
+straight into a per-photo working directory, and the encoded HEIF data is
+written to the path Lightroom requested.
+
+Details shared by both modes:
+
+- Without “Keep intermediate files”, each photo's working directory is
+  temporary. With it, the inputs, encoder log, and settings dumps are kept in
+  `<output>-intermediates/`.
+- The primary rendition, and the HDR alternate when needed, are rendered as
+  TIFF files:
   - SDR export requests a 16-bit TIFF in the selected output gamut, independent
     of the requested HEIF bit depth.
   - Adaptive HDR export requests separate 16-bit SDR and HDR TIFF renditions in
@@ -37,10 +57,10 @@ Here is roughly what happens:
   while honoring metadata and privacy filtering that Lightroom already
   applied. The XMP `dc:format` value is updated from `image/tiff` to
   `image/heic`.
-- The encoded HEIF file is written to the exact destination path supplied by
-  Lightroom. Its filename therefore normally retains a `.jpg` extension even
-  though the file contents are HEIF; changing the path would leave Lightroom's
-  requested rendition unsatisfied.
+- The SDK offers no custom file format or extension callback, so Lightroom's
+  filename example in service mode still displays the staging `.tif`
+  extension; a section at the top of the dialog explains this. Filter-mode
+  files keep Lightroom's extension, normally `.jpg`.
 
 Note that the helper executable is hidden inside a wrapper app,
 `ConverterWrapper.app`. It provides no difference on functionality, but is
@@ -70,7 +90,9 @@ make test
 
 `make fmt` formats the Lua and Swift sources. `make lint` checks Lua 5.1
 syntax and formatting, Swift formatting, shell syntax, and whitespace.
-`make test` runs the Swift test suite.
+`make test` runs the Swift test suite, the Lua tests in `scripts/` (which
+stub the Lightroom SDK so they run under stock Lua), and the localization and
+versioning checks.
 
 A quick build using `swift build` will start to build the swift files
 under the `ConvertToHeic` directory, and a plugin with `.lrdevplugin`

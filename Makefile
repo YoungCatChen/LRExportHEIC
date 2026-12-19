@@ -153,6 +153,9 @@ fmt:
 
 test:
 	swift test
+	lua scripts/render_settings_test.lua
+	lua scripts/service_test.lua
+	lua scripts/working_space_test.lua
 	scripts/localization_test.sh
 	scripts/update_version_test.sh
 

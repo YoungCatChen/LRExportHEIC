@@ -17,7 +17,6 @@ local function removeExtension(path)
 end
 
 Support.modules = {
-  LrDialogs = {},
   LrFileUtils = {
     exists = function(path)
       return Support.files[path] or false

@@ -1,7 +1,8 @@
 # Agent notes
 
 Build, test, and architecture notes live in [`DEVELOP.md`](DEVELOP.md). Run
-`make fmt`, `make lint`, and `make test` before committing.
+`make fmt`, `make lint`, and `make test-lrc-lite` (or `make test-lite` when
+Lightroom Classic is not installed) before committing.
 
 ## Lua style
 

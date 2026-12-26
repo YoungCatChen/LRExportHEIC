@@ -151,15 +151,9 @@ fmt:
 	stylua --verify $(LUA_FILES)
 	swift format format --in-place $(SWIFT_FILES)
 
-test:
-	swift test
-	lua scripts/render_settings_test.lua
-	lua scripts/service_test.lua
-	lua scripts/working_space_test.lua
-	scripts/localization_test.sh
-	scripts/update_version_test.sh
+clean: clean-debug clean-release clean-tests
 
-clean: clean-debug clean-release
-
-.PHONY: debug fmt lint test release release-build release-notarize \
+.PHONY: debug fmt lint release release-build release-notarize \
 	clean clean-debug clean-release
+
+include tests/Makefile

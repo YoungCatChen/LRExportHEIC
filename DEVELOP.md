@@ -85,14 +85,25 @@ Install the development lint dependencies and run the checks with:
 brew install lua stylua
 make fmt
 make lint
-make test
+make test-lite
 ```
 
 `make fmt` formats the Lua and Swift sources. `make lint` checks Lua 5.1
 syntax and formatting, Swift formatting, shell syntax, and whitespace.
-`make test` runs the Swift test suite, the Lua tests in `scripts/` (which
-stub the Lightroom SDK so they run under stock Lua), and the localization and
-versioning checks.
+`make test-lite` runs `make test-converter` (`swift test`), the Lua tests in
+`scripts/` (which mock the Lightroom SDK so they run under stock Lua), and the
+localization and versioning checks without requiring Lightroom Classic.
+
+On a Mac with Adobe Lightroom Classic installed, additional test targets are
+available (see `tests/README.md`):
+
+- `make test-lrc-lite` (`test-lite` + `test-lua` + `test-bridge`, supports
+  `FILTER=<substr>`): boots Lightroom Classic's Lua runtime and
+  `Export.lrmodule` headlessly (validating CLI flags via
+  `ConvertToHeic --dump-options` in `test-lua` and running full HEIF encoding in
+  `test-bridge`) without launching the Lightroom GUI.
+- `make clean-tests` removes generated test tools, fixtures, and pass stamps
+  under `tests/` (`make clean-debug` cleans only `build-debug/` and `.build/`).
 
 A quick build using `swift build` will start to build the swift files
 under the `ConvertToHeic` directory, and a plugin with `.lrdevplugin`

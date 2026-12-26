@@ -33,7 +33,7 @@ jobs:
         run: make lint
 
       - name: Run Swift tests
-        run: make test
+        run: make test-lite
 
       - name: Run "make debug"
         run: make debug

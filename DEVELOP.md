@@ -102,6 +102,11 @@ available (see `tests/README.md`):
   `Export.lrmodule` headlessly (validating CLI flags via
   `ConvertToHeic --dump-options` in `test-lua` and running full HEIF encoding in
   `test-bridge`) without launching the Lightroom GUI.
+- `make test-e2e` (`KEEP_E2E_ARTIFACTS=1`), or `make test-all` (`test-lrc-lite`
+  + `test-e2e`; requires Lightroom Classic to be closed): launches Lightroom
+  Classic once against an isolated `/tmp` catalog via `-runLua`, exercises
+  CameraRaw rendering, watermarks, EXIF/GPS privacy filtering, and catalog
+  stacking, and restores Lightroom's global preferences afterward.
 - `make clean-tests` removes generated test tools, fixtures, and pass stamps
   under `tests/` (`make clean-debug` cleans only `build-debug/` and `.build/`).
 

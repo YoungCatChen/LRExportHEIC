@@ -65,6 +65,16 @@ $(STAMPS_DIR)/test-bridge.passed: build-debug/ExportHEIC.lrdevplugin $(LUA_HOST_
 	$(call RUN_LUA_HOST_SUITE,bridge)
 	@mkdir -p $(@D) && touch $@
 
+define RUN_E2E_SUITE
+	KEEP_E2E_ARTIFACTS="$(KEEP_E2E_ARTIFACTS)" \
+		KEEP_LRC_E2E_ARTIFACTS="$(KEEP_LRC_E2E_ARTIFACTS)" \
+		LRC_APP="$(LRC_APP)" tests/e2e/run.sh
+endef
+
+$(STAMPS_DIR)/test-e2e.passed: build-debug/ExportHEIC.lrdevplugin $(TEST_BIN) $(TEST_FIXTURES_STAMP) $(LRPLUGIN_FILES) $(wildcard tests/e2e/*.sh tests/e2e/*.lua)
+	$(RUN_E2E_SUITE)
+	@mkdir -p $(@D) && touch $@
+
 test-converter: $(STAMPS_DIR)/test-converter.passed
 
 test-lite: test-converter $(STAMPS_DIR)/test-scripts.passed
@@ -80,7 +90,16 @@ test-bridge: build-debug/ExportHEIC.lrdevplugin $(LUA_HOST_BIN) $(TEST_BIN) $(TE
 	$(call RUN_LUA_HOST_SUITE,bridge)
 endif
 
+ifeq ($(strip $(KEEP_E2E_ARTIFACTS)$(KEEP_LRC_E2E_ARTIFACTS)),)
+test-e2e: $(STAMPS_DIR)/test-e2e.passed
+else
+test-e2e: build-debug/ExportHEIC.lrdevplugin $(TEST_BIN) $(TEST_FIXTURES_STAMP)
+	$(RUN_E2E_SUITE)
+endif
+
 test-lrc-lite: test-lite test-lua test-bridge
+
+test-all: test-lrc-lite test-e2e
 
 clean-test-stamps:
 	rm -rf $(STAMPS_DIR)
@@ -91,5 +110,5 @@ clean-tests: clean-test-stamps
 		$(LUA_HOST_DIR)/Contents/Frameworks \
 		$(LUA_HOST_DIR)/Contents/PlugIns
 
-.PHONY: test-converter test-lite test-lrc-lite \
+.PHONY: test-converter test-lite test-e2e test-lrc-lite test-all \
 	clean-test-stamps clean-tests

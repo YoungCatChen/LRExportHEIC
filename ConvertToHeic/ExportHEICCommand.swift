@@ -19,6 +19,20 @@ enum ExportHEICError: Error, CustomStringConvertible {
 }
 
 struct ExportHEICCommand: Command {
+  struct DumpedOptions: Codable, Equatable {
+    let sdrFrom: String?
+    let hdrFrom: String?
+    let outputPath: String
+    let outputColorSpace: String
+    let outputBitDepth: Int
+    let quality: Double?
+    let sizeLimit: Int64?
+    let sizeLimitAccuracy: Double?
+    let minQuality: Double?
+    let maxQuality: Double?
+    let verbose: Bool
+  }
+
   public struct ExportHEICCommandSignature: CommandSignature {
     @Option(name: "sdr-from", help: "Path to the authored SDR rendition")
     var sdrFrom: String?
@@ -76,6 +90,11 @@ struct ExportHEICCommand: Command {
       help: "HEIF primary image bit depth. Omit to infer from the primary input",
       allowedValues: [8, 10])
     var outputBitDepthValue: Int?
+
+    @Option(
+      name: "dump-options",
+      help: "Validate inputs and write parsed options as JSON to this file without encoding")
+    var dumpOptionsPath: String?
 
     @Flag(name: "verbose", help: "Print encoding decisions verbosely")
     var verbose: Bool
@@ -166,12 +185,6 @@ struct ExportHEICCommand: Command {
       preconditionFailure("Input validation accepted no rendition")
     }
 
-    let request = HEIFEncodingRequest(
-      representation: representation,
-      outputBitDepth: outputBitDepth,
-      outputColorSpace: outputColorSpace,
-      sourceMetadata: Self.readMetadata(
-        from: signature.sdrFromURL ?? signature.hdrFromURL!))
     if signature.verbose {
       context.console.print("Output representation: \(representationName)")
       context.console.print("Source primary bit depth: \(sourceBitDepth)")
@@ -179,6 +192,34 @@ struct ExportHEICCommand: Command {
         "Source primary color space: "
           + String(describing: primaryImage.colorSpace))
     }
+
+    if let dumpPath = signature.dumpOptionsPath {
+      let dumped = DumpedOptions(
+        sdrFrom: signature.sdrFrom,
+        hdrFrom: signature.hdrFrom,
+        outputPath: signature.outputFile,
+        outputColorSpace: Self.colorSpaceOptionName(for: outputColorSpace),
+        outputBitDepth: outputBitDepth.rawValue,
+        quality: signature.quality,
+        sizeLimit: signature.sizeLimit,
+        sizeLimitAccuracy: signature.sizeLimitAccuracy,
+        minQuality: signature.minQuality,
+        maxQuality: signature.maxQuality,
+        verbose: signature.verbose)
+      let encoder = JSONEncoder()
+      encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+      try encoder.encode(dumped).write(
+        to: URL(fileURLWithPath: dumpPath),
+        options: .atomic)
+      return
+    }
+
+    let request = HEIFEncodingRequest(
+      representation: representation,
+      outputBitDepth: outputBitDepth,
+      outputColorSpace: outputColorSpace,
+      sourceMetadata: Self.readMetadata(
+        from: signature.sdrFromURL ?? signature.hdrFromURL!))
 
     if let quality = signature.quality {
       try writeHEIF(
@@ -231,6 +272,15 @@ struct ExportHEICCommand: Command {
       return CGColorSpace(name: CGColorSpace.itur_709_PQ)
     }
     return CGColorSpace(name: CGColorSpace.itur_2100_PQ)
+  }
+
+  private static func colorSpaceOptionName(
+    for colorSpace: CGColorSpace
+  ) -> String {
+    guard let name = colorSpace.name as String? else {
+      return String(describing: colorSpace)
+    }
+    return name.replacingOccurrences(of: "kCGColorSpace", with: "")
   }
 
   private func requireImage(_ image: CIImage?, at url: URL) throws -> CIImage {

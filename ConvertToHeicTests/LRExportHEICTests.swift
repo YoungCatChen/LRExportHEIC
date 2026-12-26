@@ -112,6 +112,80 @@ final class LRExportHEICTests: XCTestCase {
       try signature.checkOptions()
       XCTAssertEqual(signature.outputColorSpaceName, "DisplayP3_PQ")
     }
+
+    func testDumpOptionsWritesJSONWithoutEncodingAndValidatesInputs() throws {
+      let sdrURL = try writeSixteenBitSDRTIFF()
+      let dumpURL = temporaryDirectory.appendingPathComponent("dumped.json")
+      let outputURL = temporaryDirectory.appendingPathComponent("skipped.heic")
+
+      try Terminal().run(
+        ExportHEICCommand(),
+        input: CommandInput(arguments: [
+          "ConvertToHeic",
+          "--verbose",
+          "--size-limit", "250000",
+          "--size-limit-accuracy", "0.85",
+          "--min-quality", "0.15",
+          "--max-quality", "0.92",
+          "--output-bit-depth", "10",
+          "--output-color-space", "DisplayP3",
+          "--sdr-from", sdrURL.path,
+          "--dump-options", dumpURL.path,
+          outputURL.path,
+        ]))
+
+      XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
+      let dumped = try JSONDecoder().decode(
+        ExportHEICCommand.DumpedOptions.self,
+        from: Data(contentsOf: dumpURL))
+      XCTAssertEqual(
+        dumped,
+        ExportHEICCommand.DumpedOptions(
+          sdrFrom: sdrURL.path,
+          hdrFrom: nil,
+          outputPath: outputURL.path,
+          outputColorSpace: "DisplayP3",
+          outputBitDepth: 10,
+          quality: nil,
+          sizeLimit: 250_000,
+          sizeLimitAccuracy: 0.85,
+          minQuality: 0.15,
+          maxQuality: 0.92,
+          verbose: true))
+
+      let badDumpURL = temporaryDirectory.appendingPathComponent(
+        "conflicting.json")
+      XCTAssertThrowsError(
+        try Terminal().run(
+          ExportHEICCommand(),
+          input: CommandInput(arguments: [
+            "ConvertToHeic",
+            "--quality", "0.8",
+            "--size-limit", "100000",
+            "--sdr-from", sdrURL.path,
+            "--dump-options", badDumpURL.path,
+            outputURL.path,
+          ])))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: badDumpURL.path))
+      XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
+
+      let missingDumpURL = temporaryDirectory.appendingPathComponent(
+        "missing.json")
+      let missingInputURL = temporaryDirectory.appendingPathComponent(
+        "missing.tif")
+      XCTAssertThrowsError(
+        try Terminal().run(
+          ExportHEICCommand(),
+          input: CommandInput(arguments: [
+            "ConvertToHeic",
+            "--quality", "0.8",
+            "--sdr-from", missingInputURL.path,
+            "--dump-options", missingDumpURL.path,
+            outputURL.path,
+          ])))
+      XCTAssertFalse(
+        FileManager.default.fileExists(atPath: missingDumpURL.path))
+    }
   #endif
 
   func testWritesEightBitHEIF() throws {
@@ -314,7 +388,7 @@ final class LRExportHEICTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: outputURL), originalData)
   }
 
-  private func makeSixteenBitSDRImage() throws -> CIImage {
+  private func writeSixteenBitSDRTIFF() throws -> URL {
     let bounds = CGRect(x: 0, y: 0, width: 64, height: 48)
     let image = CIImage(
       color: CIColor(
@@ -331,6 +405,11 @@ final class LRExportHEICTests: XCTestCase {
       format: .RGBA16,
       colorSpace: sRGB,
       options: [:])
+    return sourceURL
+  }
+
+  private func makeSixteenBitSDRImage() throws -> CIImage {
+    let sourceURL = try writeSixteenBitSDRTIFF()
     let source = try XCTUnwrap(CIImage(contentsOf: sourceURL))
     XCTAssertEqual(source.properties["Depth"] as? Int, 16)
     return source

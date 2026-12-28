@@ -44,13 +44,14 @@ Details shared by both modes:
     `sRGB`/`sRGB_hdr`, `DisplayP3`/`p3_hdr`, and
     `Rec2020`/`Rec2020_hdr`. These are the same three HDR spaces exposed by
     Lightroom's built-in export UI.
-- ExportHEIC uses a helper executable to encode the intermediate rendition or
-  renditions as an HEIC file. The helper can write either rendition as the
-  selected 8-bit or 10-bit primary. For adaptive HDR, it supplies the authored
-  SDR and HDR pair to ImageIO during the final encode so ImageIO derives and
-  compresses an RGB ISO gain map. It does not synthesize the SDR rendition by
-  tone-mapping HDR. File-size search repeats this native final encoding at each
-  candidate quality.
+- ExportHEIC uses a helper executable (`ConvertToHeic`) to encode the
+  intermediate rendition or renditions in memory, inferring output color spaces
+  directly from the input ICC profiles. For adaptive HDR, it computes a
+  strip-streamed RGB ISO 21496-1 gain map on Metal (subsampling to 1/2x under
+  tight quality budgets), hardware-encodes both primary and gain-map streams via
+  VideoToolbox, and muxes the `tmap` and `altr` boxes in Swift. File-size search
+  reuses the prepared gain-map buffer across in-memory probes and writes only
+  the winning container atomically to disk.
 - After encoding, the helper uses ImageIO's lossless image-source copy to merge
   EXIF and XMP, including IPTC fields represented in XMP, from the primary
   Lightroom rendition. This preserves the primary HEVC bitstream and gain map

@@ -67,6 +67,27 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
   )
   var outputBitDepth: Int?
 
+  @Option(name: .long, help: "Override gain-map HEVC quality (0.0...1.0).")
+  var gainMapQuality: Double?
+
+  @Option(
+    name: .long,
+    help: "Override gain-map spatial subsample factor (1, 2, or 4)."
+  )
+  var gainMapSubsampleFactor: Int?
+
+  @Option(
+    name: .long,
+    help: "Override ISO 21496-1 base offset (default: 1/64)."
+  )
+  var gainMapBaseOffset: Double?
+
+  @Option(
+    name: .long,
+    help: "Override ISO 21496-1 alternate offset (default: 1/64)."
+  )
+  var gainMapAlternateOffset: Double?
+
   @Option(
     name: .long,
     help: "Write validated CLI options as JSON to this path without encoding."
@@ -88,6 +109,10 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     case minQuality
     case maxQuality
     case outputBitDepth
+    case gainMapQuality
+    case gainMapSubsampleFactor
+    case gainMapBaseOffset
+    case gainMapAlternateOffset
     case verbose
     case outputPath
   }
@@ -102,6 +127,14 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     try container.encodeIfPresent(minQuality, forKey: .minQuality)
     try container.encodeIfPresent(maxQuality, forKey: .maxQuality)
     try container.encodeIfPresent(outputBitDepth, forKey: .outputBitDepth)
+    try container.encodeIfPresent(gainMapQuality, forKey: .gainMapQuality)
+    try container.encodeIfPresent(
+      gainMapSubsampleFactor,
+      forKey: .gainMapSubsampleFactor)
+    try container.encodeIfPresent(gainMapBaseOffset, forKey: .gainMapBaseOffset)
+    try container.encodeIfPresent(
+      gainMapAlternateOffset,
+      forKey: .gainMapAlternateOffset)
     try container.encode(verbose, forKey: .verbose)
     try container.encode(outputPath, forKey: .outputPath)
   }
@@ -149,6 +182,18 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     }
     if let depth = outputBitDepth, depth != 8 && depth != 10 {
       throw ValidationError("--output-bit-depth must be 8 or 10")
+    }
+    if let gmQ = gainMapQuality, !(0.0...1.0).contains(gmQ) {
+      throw ValidationError("--gain-map-quality must be between 0.0 and 1.0")
+    }
+    if let factor = gainMapSubsampleFactor, ![1, 2, 4].contains(factor) {
+      throw ValidationError("--gain-map-subsample-factor must be 1, 2, or 4")
+    }
+    if let bOff = gainMapBaseOffset, !bOff.isFinite || bOff <= 0 {
+      throw ValidationError("--gain-map-base-offset must be positive")
+    }
+    if let aOff = gainMapAlternateOffset, !aOff.isFinite || aOff <= 0 {
+      throw ValidationError("--gain-map-alternate-offset must be positive")
     }
   }
 
@@ -202,9 +247,16 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
           + String(describing: primaryImage.colorSpace))
     }
 
+    let gainMapOptions = HEIFGainMapOptions(
+      quality: gainMapQuality,
+      subsampleFactor: gainMapSubsampleFactor,
+      baseOffset: gainMapBaseOffset ?? HEIFGainMapOptions.defaultOffset,
+      alternateOffset: gainMapAlternateOffset
+        ?? HEIFGainMapOptions.defaultOffset)
     let request = HEIFEncodingRequest(
       representation: representation,
       outputBitDepth: resolvedBitDepth,
+      gainMapOptions: gainMapOptions,
       sourceMetadata: Self.readMetadata(from: sdrURL ?? hdrURL!))
 
     if let quality {
@@ -224,6 +276,8 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     }
   }
 
+  // Keep sensor orientation unapplied on decode; `mergeMetadata` preserves the
+  // source TIFF/EXIF orientation tag as a container-level `irot`/`imir` box.
   private static func readSDRImage(from url: URL) -> CIImage? {
     CIImage(contentsOf: url)
   }

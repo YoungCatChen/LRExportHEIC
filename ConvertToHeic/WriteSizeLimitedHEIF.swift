@@ -4,7 +4,12 @@ import Foundation
   import HEIFEncoding
 #endif
 
-/// Searches final compression quality using one immutable encoding request.
+/// Searches final compression quality in memory using one stateful `HEIFEncoder`.
+///
+/// Each binary-search probe runs the full in-memory encode (including `tmap`
+/// muxing and EXIF/XMP merge, which adds only ~4 ms while accounting for exact
+/// metadata byte overhead), caches the resulting `Data`, and writes only the
+/// winning container atomically to `destinationURL`.
 func writeSizeLimitedHEIF(
   _ request: HEIFEncodingRequest,
   to destinationURL: URL,
@@ -13,71 +18,38 @@ func writeSizeLimitedHEIF(
   withinRange qualityRange: ClosedRange<Double>,
   verbose: Bool
 ) throws {
-  let temporaryDirectoryURL = URL(
-    fileURLWithPath: NSTemporaryDirectory(),
-    isDirectory: true)
-  let temporaryBaseName =
-    UUID().uuidString + "-"
-    + destinationURL.deletingPathExtension().lastPathComponent
+  let encoder = HEIFEncoder(request)
+  // TODO(optimize): Retain at most two probes (the highest-quality container
+  // within `size` and the lowest-quality fallback) instead of keeping all ~7
+  // binary-search `Data` buffers in memory simultaneously.
+  var candidatesByQuality: [Double: Data] = [:]
 
-  var candidateURLsByQuality = [Double: URL]()
-  defer {
-    for url in candidateURLsByQuality.values {
-      try? FileManager.default.removeItem(at: url)
-    }
-  }
-
-  func writeTempHEIFAndGetSize(_ quality: Double) throws -> Int64 {
-    let candidateURL = temporaryDirectoryURL.appendingPathComponent(
-      "\(temporaryBaseName)-\(quality).heif")
-    try writeHEIF(
-      request,
-      to: candidateURL,
-      quality: quality,
-      verbose: verbose)
-    candidateURLsByQuality[quality] = candidateURL
-    let resources = try candidateURL.resourceValues(forKeys: [.fileSizeKey])
-    let fileSize = Int64(resources.fileSize ?? 0)
+  func encodeAndMeasureSize(_ quality: Double) throws -> Int64 {
+    let data = try encoder.encode(quality: quality, verbose: verbose)
+    candidatesByQuality[quality] = data
+    let byteCount = Int64(data.count)
     if verbose {
-      print("Output File Size: \(fileSize)")
+      print("Output File Size: \(byteCount)")
     }
-    return fileSize
+    return byteCount
   }
 
   let quality = try qualitySearch(
     byTargetFileSize: size,
     withAccuracy: sizeAccuracy,
     withinRange: qualityRange,
-    getFileSizeByQualityFn: writeTempHEIFAndGetSize)
+    getFileSizeByQualityFn: encodeAndMeasureSize)
 
   if verbose {
     print("Chosen Output Quality: \(quality)")
+    print("Output URL: \(destinationURL)")
   }
 
-  if let chosenURL = candidateURLsByQuality[quality] {
-    if verbose {
-      print("Moving \(chosenURL) to \(destinationURL)")
-    }
-    try replaceItem(at: destinationURL, withItemAt: chosenURL)
+  let chosenData: Data
+  if let cached = candidatesByQuality[quality] {
+    chosenData = cached
   } else {
-    try writeHEIF(
-      request,
-      to: destinationURL,
-      quality: quality,
-      verbose: verbose)
+    chosenData = try encoder.encode(quality: quality, verbose: verbose)
   }
-}
-
-private func replaceItem(
-  at destinationURL: URL,
-  withItemAt sourceURL: URL
-) throws {
-  let fileManager = FileManager.default
-  if fileManager.fileExists(atPath: destinationURL.path) {
-    _ = try fileManager.replaceItemAt(
-      destinationURL,
-      withItemAt: sourceURL)
-  } else {
-    try fileManager.moveItem(at: sourceURL, to: destinationURL)
-  }
+  try chosenData.write(to: destinationURL, options: .atomic)
 }

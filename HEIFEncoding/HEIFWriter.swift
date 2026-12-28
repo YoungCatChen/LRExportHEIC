@@ -40,9 +40,6 @@ public func writeHEIF(
     primaryImage = image
     isHDR = true
   case .adaptiveHDR(let sdrPrimary, let hdrAlternate):
-    guard #available(macOS 15.0, *) else {
-      throw HEIFEncodingError.adaptiveHDRRequiresMacOS15
-    }
     guard sdrPrimary.extent.size == hdrAlternate.extent.size else {
       throw HEIFEncodingError.imageDimensionsDoNotMatch(
         sdrPrimary.extent.size,

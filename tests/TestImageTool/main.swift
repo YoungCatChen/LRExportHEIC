@@ -171,8 +171,7 @@ private func generateFixtures(in rootPath: String) throws {
 }
 
 private func headroom(_ img: CIImage) -> Double {
-  var dec = 0.0
-  if #available(macOS 15.0, *) { dec = Double(img.contentHeadroom) }
+  let dec = Double(img.contentHeadroom)
   let p: [String: Any] = [kCIInputImageKey: img, kCIInputExtentKey: CIVector(cgRect: img.extent)]
   guard let out = CIFilter(name: "CIAreaMaximum", parameters: p)?.outputImage else { return dec }
   var px = [Float](repeating: 0, count: 4)
@@ -230,8 +229,8 @@ private func inspectFile(_ path: String) -> ImageInspection {
   for i in 1...16 { if let v = metaStr(meta, "dc:subject[\(i)]") { kw.insert(v) } else { break } }
   r.keywords = kw.sorted()
 
-  if #available(macOS 15.0, *),
-    let aux = CGImageSourceCopyAuxiliaryDataInfoAtIndex(src, 0, kCGImageAuxiliaryDataTypeISOGainMap) as? [CFString: Any]
+  if let aux = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
+    src, 0, kCGImageAuxiliaryDataTypeISOGainMap) as? [CFString: Any]
   {
     r.hasISOGainMap = true
     if let desc = aux[kCGImageAuxiliaryDataInfoDataDescription] as? [CFString: Any] {
@@ -258,7 +257,7 @@ private func inspectFile(_ path: String) -> ImageInspection {
       r.hasISOGainMap = true
       r.gainMapWidth = r.gainMapWidth ?? Int(gm.extent.width.rounded())
       r.gainMapHeight = r.gainMapHeight ?? Int(gm.extent.height.rounded())
-      if #available(macOS 14.0, *) { r.hdrHeadroom = headroom(base.applyingGainMap(gm)) }
+      r.hdrHeadroom = headroom(base.applyingGainMap(gm))
     } else if bhr > 1.01 {
       r.hdrHeadroom = bhr
     }
@@ -305,7 +304,6 @@ private func diffWatermark(_ controlPath: String, _ watermarkedPath: String) thr
   let baseOpts: [CIImageOption: Any] = [.applyOrientationProperty: true]
   let gmOpts: [CIImageOption: Any] = [.applyOrientationProperty: true, .auxiliaryHDRGainMap: true]
   guard
-    #available(macOS 14.0, *),
     let cSDR = CIImage(contentsOf: URL(fileURLWithPath: controlPath), options: baseOpts),
     let wSDR = CIImage(contentsOf: URL(fileURLWithPath: watermarkedPath), options: baseOpts),
     let cGM = CIImage(contentsOf: URL(fileURLWithPath: controlPath), options: gmOpts),

@@ -1,24 +1,26 @@
-// swift-tools-version:5.5
-// The swift-tools-version declares the minimum version of Swift required to build this package.
+// swift-tools-version:5.10
 
 import PackageDescription
 
 let package = Package(
   name: "LRExportHEIC",
-  platforms: [.macOS(.v12)],
+  platforms: [.macOS("15.0")],
   products: [
     .executable(name: "ConvertToHeic", targets: ["ConvertToHeic"]),
     .executable(name: "hdr-image-tool", targets: ["HDRImageTool"]),
   ],
   dependencies: [
-    .package(url: "https://github.com/vapor/console-kit.git", from: "4.2.7")
+    .package(
+      url: "https://github.com/apple/swift-argument-parser.git",
+      from: "1.5.0"
+    )
   ],
   targets: [
     .executableTarget(
       name: "ConvertToHeic",
       dependencies: [
         "HEIFEncoding",
-        .product(name: "ConsoleKit", package: "console-kit"),
+        .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ],
       path: "ConvertToHeic"
     ),
@@ -33,7 +35,11 @@ let package = Package(
     ),
     .testTarget(
       name: "ConvertToHeicTests",
-      dependencies: ["ConvertToHeic", "HEIFEncoding"],
+      dependencies: [
+        "ConvertToHeic",
+        "HEIFEncoding",
+        .product(name: "ArgumentParser", package: "swift-argument-parser"),
+      ],
       path: "ConvertToHeicTests"
     ),
   ]

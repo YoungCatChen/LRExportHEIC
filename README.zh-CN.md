@@ -67,10 +67,8 @@ HEIC/HEIF 主要有两项优势：
 
 仅支持 macOS；兼容 Apple M1–M5 芯片和 Intel 芯片。
 
-由于命令行组件使用 macOS API 创建 HEIC/HEIF 文件，因此仅支持 macOS。
-理论上没有什么会阻碍 SDR 导出在更早的系统版本上运行，但目前仅在 macOS
-Monterey（版本 12 及以上）上进行过测试。HDR HEIC 导出需要 macOS 15 或更高
-版本。本插件无法在 Windows 上运行。
+由于命令行组件使用现代 macOS ImageIO、Core Image 和 Metal API 创建 HEIC/HEIF
+文件，需要 macOS 15（Sequoia）或更高版本。本插件无法在 Windows 上运行。
 
 本插件已在 Lightroom Classic 11 及更高版本上测试通过。
 

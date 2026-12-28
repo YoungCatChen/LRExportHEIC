@@ -15,6 +15,7 @@
 		A100000C2C20000000E05595 /* HEIFWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092C20000000E05595 /* HEIFWriter.swift */; };
 		A100000D2C20000000E05595 /* HEIFWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092C20000000E05595 /* HEIFWriter.swift */; };
 		A10000042B55C02D00E05595 /* WriteSizeLimitedHEIF.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79792B55C02D00E05595 /* WriteSizeLimitedHEIF.swift */; };
+		A100000E2C20000000E05595 /* ExportHEICCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79742B55C02D00E05595 /* ExportHEICCommand.swift */; };
 		F30AC0362B55B9A10062A2FD /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30AC0352B55B9A10062A2FD /* main.swift */; };
 		F3563CF22B55B76F002CB007 /* ConverterWrapperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3563CF12B55B76F002CB007 /* ConverterWrapperApp.swift */; };
 		F3563CF42B55B76F002CB007 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3563CF32B55B76F002CB007 /* ContentView.swift */; };
@@ -22,13 +23,12 @@
 		F3563CF92B55B770002CB007 /* PreviewAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = F3563CF82B55B770002CB007 /* PreviewAssets.xcassets */; };
 		F35C79732B55BAF500E05595 /* ConvertToHeic in CopyFiles */ = {isa = PBXBuildFile; fileRef = F30AC0332B55B9A10062A2FD /* ConvertToHeic */; settings = {ATTRIBUTES = (CodeSignOnCopy, ); }; };
 		F35C797A2B55C02D00E05595 /* ExportHEICCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79742B55C02D00E05595 /* ExportHEICCommand.swift */; };
-		F35C797B2B55C02D00E05595 /* EnhancedOptions.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79752B55C02D00E05595 /* EnhancedOptions.swift */; };
 		F35C797D2B55C02D00E05595 /* HEIFEncoding.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000012B55C02D00E05595 /* HEIFEncoding.swift */; };
-		F35C797E2B55C02D00E05595 /* ForwardPipe.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79782B55C02D00E05595 /* ForwardPipe.swift */; };
 		F35C797F2B55C02D00E05595 /* WriteSizeLimitedHEIF.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79792B55C02D00E05595 /* WriteSizeLimitedHEIF.swift */; };
 		F35C79862B55C19200E05595 /* Foundation.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F35C79842B55C18400E05595 /* Foundation.framework */; };
 		F35C798A2B55C1AC00E05595 /* CoreImage.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = F35C79892B55C1AC00E05595 /* CoreImage.framework */; };
-		F35C798D2B55C3A600E05595 /* ConsoleKit in Frameworks */ = {isa = PBXBuildFile; productRef = F35C798C2B55C3A600E05595 /* ConsoleKit */; };
+		A100001A2C20000000E05595 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = A10000192C20000000E05595 /* ArgumentParser */; };
+		A100001C2C20000000E05595 /* ArgumentParser in Frameworks */ = {isa = PBXBuildFile; productRef = A100001B2C20000000E05595 /* ArgumentParser */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -76,11 +76,9 @@
 		F3563CF82B55B770002CB007 /* PreviewAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = PreviewAssets.xcassets; sourceTree = "<group>"; };
 		F3563CFA2B55B770002CB007 /* ConverterWrapper.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = ConverterWrapper.entitlements; sourceTree = "<group>"; };
 		F35C79742B55C02D00E05595 /* ExportHEICCommand.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ExportHEICCommand.swift; sourceTree = "<group>"; };
-		F35C79752B55C02D00E05595 /* EnhancedOptions.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = EnhancedOptions.swift; sourceTree = "<group>"; };
 		F35C79762B55C02D00E05595 /* QualitySearch.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = QualitySearch.swift; sourceTree = "<group>"; };
 		A10000012B55C02D00E05595 /* HEIFEncoding.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HEIFEncoding.swift; sourceTree = "<group>"; };
 		A10000092C20000000E05595 /* HEIFWriter.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HEIFWriter.swift; sourceTree = "<group>"; };
-		F35C79782B55C02D00E05595 /* ForwardPipe.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ForwardPipe.swift; sourceTree = "<group>"; };
 		F35C79792B55C02D00E05595 /* WriteSizeLimitedHEIF.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WriteSizeLimitedHEIF.swift; sourceTree = "<group>"; };
 		F35C79842B55C18400E05595 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		F35C79892B55C1AC00E05595 /* CoreImage.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreImage.framework; path = System/Library/Frameworks/CoreImage.framework; sourceTree = SDKROOT; };
@@ -91,6 +89,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				A100001C2C20000000E05595 /* ArgumentParser in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -98,7 +97,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				F35C798D2B55C3A600E05595 /* ConsoleKit in Frameworks */,
+				A100001A2C20000000E05595 /* ArgumentParser in Frameworks */,
 				F35C79862B55C19200E05595 /* Foundation.framework in Frameworks */,
 				F35C798A2B55C1AC00E05595 /* CoreImage.framework in Frameworks */,
 			);
@@ -126,9 +125,7 @@
 		F30AC0342B55B9A10062A2FD /* ConvertToHeic */ = {
 			isa = PBXGroup;
 			children = (
-				F35C79752B55C02D00E05595 /* EnhancedOptions.swift */,
 				F35C79742B55C02D00E05595 /* ExportHEICCommand.swift */,
-				F35C79782B55C02D00E05595 /* ForwardPipe.swift */,
 				F35C79762B55C02D00E05595 /* QualitySearch.swift */,
 				F35C79792B55C02D00E05595 /* WriteSizeLimitedHEIF.swift */,
 				F30AC0352B55B9A10062A2FD /* main.swift */,
@@ -214,6 +211,9 @@
 			dependencies = (
 			);
 			name = ConvertToHeicTests;
+			packageProductDependencies = (
+				A100001B2C20000000E05595 /* ArgumentParser */,
+			);
 			productName = ConvertToHeicTests;
 			productReference = 0C6122642B64964C00C51150 /* ConvertToHeicTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
@@ -232,7 +232,7 @@
 			);
 			name = ConvertToHeic;
 			packageProductDependencies = (
-				F35C798C2B55C3A600E05595 /* ConsoleKit */,
+				A10000192C20000000E05595 /* ArgumentParser */,
 			);
 			productName = ConvertToHeic;
 			productReference = F30AC0332B55B9A10062A2FD /* ConvertToHeic */;
@@ -288,7 +288,7 @@
 			);
 			mainGroup = F3563CE52B55B76F002CB007;
 			packageReferences = (
-				F35C798B2B55C3A600E05595 /* XCRemoteSwiftPackageReference "console-kit" */,
+				A10000182C20000000E05595 /* XCRemoteSwiftPackageReference "swift-argument-parser" */,
 			);
 			productRefGroup = F3563CEF2B55B76F002CB007 /* Products */;
 			projectDirPath = "";
@@ -327,6 +327,7 @@
 			files = (
 				A10000032B55C02D00E05595 /* HEIFEncoding.swift in Sources */,
 				A100000D2C20000000E05595 /* HEIFWriter.swift in Sources */,
+				A100000E2C20000000E05595 /* ExportHEICCommand.swift in Sources */,
 				0C6122982B64A97B00C51150 /* QualitySearch.swift in Sources */,
 				0C61226E2B64969800C51150 /* QualitySearchTests.swift in Sources */,
 				0C61226D2B64969800C51150 /* LRExportHEICTests.swift in Sources */,
@@ -343,9 +344,7 @@
 				F35C797D2B55C02D00E05595 /* HEIFEncoding.swift in Sources */,
 				A100000C2C20000000E05595 /* HEIFWriter.swift in Sources */,
 				F35C797F2B55C02D00E05595 /* WriteSizeLimitedHEIF.swift in Sources */,
-				F35C797B2B55C02D00E05595 /* EnhancedOptions.swift in Sources */,
 				F30AC0362B55B9A10062A2FD /* main.swift in Sources */,
-				F35C797E2B55C02D00E05595 /* ForwardPipe.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -375,7 +374,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				OTHER_SWIFT_FLAGS = "-DXCODE";
 				PRODUCT_BUNDLE_IDENTIFIER = net.youngcat.ConverterWrapper.ConvertToHeicTests;
@@ -392,7 +391,7 @@
 				CURRENT_PROJECT_VERSION = 1;
 				ENABLE_HARDENED_RUNTIME = NO;
 				GENERATE_INFOPLIST_FILE = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MARKETING_VERSION = 1.0;
 				OTHER_SWIFT_FLAGS = "-DXCODE";
 				PRODUCT_BUNDLE_IDENTIFIER = net.youngcat.ConverterWrapper.ConvertToHeicTests;
@@ -481,7 +480,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
 				MTL_FAST_MATH = YES;
 				ONLY_ACTIVE_ARCH = YES;
@@ -541,7 +540,7 @@
 				GCC_WARN_UNUSED_FUNCTION = YES;
 				GCC_WARN_UNUSED_VARIABLE = YES;
 				LOCALIZATION_PREFERS_STRING_CATALOGS = YES;
-				MACOSX_DEPLOYMENT_TARGET = 12.0;
+				MACOSX_DEPLOYMENT_TARGET = 15.0;
 				MTL_ENABLE_DEBUG_INFO = NO;
 				MTL_FAST_MATH = YES;
 				SDKROOT = macosx;
@@ -643,21 +642,26 @@
 /* End XCConfigurationList section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		F35C798B2B55C3A600E05595 /* XCRemoteSwiftPackageReference "console-kit" */ = {
+		A10000182C20000000E05595 /* XCRemoteSwiftPackageReference "swift-argument-parser" */ = {
 			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/vapor/console-kit";
+			repositoryURL = "https://github.com/apple/swift-argument-parser";
 			requirement = {
 				kind = upToNextMajorVersion;
-				minimumVersion = 4.14.1;
+				minimumVersion = 1.5.0;
 			};
 		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		F35C798C2B55C3A600E05595 /* ConsoleKit */ = {
+		A10000192C20000000E05595 /* ArgumentParser */ = {
 			isa = XCSwiftPackageProductDependency;
-			package = F35C798B2B55C3A600E05595 /* XCRemoteSwiftPackageReference "console-kit" */;
-			productName = ConsoleKit;
+			package = A10000182C20000000E05595 /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
+			productName = ArgumentParser;
+		};
+		A100001B2C20000000E05595 /* ArgumentParser */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = A10000182C20000000E05595 /* XCRemoteSwiftPackageReference "swift-argument-parser" */;
+			productName = ArgumentParser;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

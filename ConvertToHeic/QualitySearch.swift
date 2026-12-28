@@ -1,29 +1,24 @@
-/// Finds the best compression quality to make the resulting file size to be slightly lower than the target file
-/// size limit.
-///
-/// - Parameter maxSize: The target file size. The resulting file size must equal to or be less then the limit,
-///     unless `minQuality` is reached.
-/// - Parameter sizeAccuracy: An allowance in range 0 - 1. As it tries multiple times to find the satisfying quality,
-///     it can stop early to save time if a file's size satisfies `maxSize * sizeAccuracy <= size <=
-///     maxSize`.
-/// - Parameter qualityRange: The range of quality to attempt within. The range should be between 0 - 1, inclusive.
-///     The resulting quality will never be lower than its lower bound, even when the resulting file size is larger
-///     than `maxSize`.
-/// - Returns: The "best" compression quality found.
-///
+/// Finds the highest compression quality whose encoded file size fits within
+/// `maxSize`, stopping early once `[maxSize * sizeAccuracy, maxSize]` is hit.
 func qualitySearch(
   byTargetFileSize maxSize: Int64,
   withAccuracy sizeAccuracy: Double,
   withinRange qualityRange: ClosedRange<Double>,
-  getFileSizeByQualityFn: (Double) -> Int64
-) -> Double {
+  getFileSizeByQualityFn: (Double) throws -> Int64
+) rethrows -> Double {
   assert(maxSize >= 1, "Invalid argument: maxSize >= 1 is not met")
-  assert(0 <= sizeAccuracy && sizeAccuracy <= 1, "Invalid argument: 0 <= sizeAccuracy <= 1 is not met")
+  assert(
+    0 <= sizeAccuracy && sizeAccuracy <= 1,
+    "Invalid argument: 0 <= sizeAccuracy <= 1 is not met")
 
   var minQ = qualityRange.lowerBound
   var maxQ = qualityRange.upperBound
-  assert(0 <= minQ && minQ <= 1, "Invalid argument: 0 <= entire qualityRange <= 1 is not met")
-  assert(0 <= maxQ && maxQ <= 1, "Invalid argument: 0 <= entire qualityRange <= 1 is not met")
+  assert(
+    0 <= minQ && minQ <= 1,
+    "Invalid argument: 0 <= entire qualityRange <= 1 is not met")
+  assert(
+    0 <= maxQ && maxQ <= 1,
+    "Invalid argument: 0 <= entire qualityRange <= 1 is not met")
 
   if minQ == maxQ {
     return minQ
@@ -33,16 +28,15 @@ func qualitySearch(
   var qualitiesAndSizes = [(Double, Int64)]()
 
   var currQ = (minQ + maxQ) / 2
-  var currSize = getFileSizeByQualityFn(currQ)
+  var currSize = try getFileSizeByQualityFn(currQ)
   qualitiesAndSizes.append((currQ, currSize))
 
-  // Some heuristic early returns.
   if currSize > maxSize * 5 {
-    let minPossibleSize = getFileSizeByQualityFn(minQ)
+    let minPossibleSize = try getFileSizeByQualityFn(minQ)
     if minPossibleSize >= minSize { return minQ }
     qualitiesAndSizes.append((minQ, minPossibleSize))
   } else if currSize < minSize / 5 {
-    let maxPossibleSize = getFileSizeByQualityFn(maxQ)
+    let maxPossibleSize = try getFileSizeByQualityFn(maxQ)
     if maxPossibleSize <= maxSize { return maxQ }
     qualitiesAndSizes.append((maxQ, maxPossibleSize))
   }
@@ -60,22 +54,19 @@ func qualitySearch(
     if maxQ - minQ <= 0.015 { break }
 
     currQ = (minQ + maxQ) / 2
-    currSize = getFileSizeByQualityFn(currQ)
+    currSize = try getFileSizeByQualityFn(currQ)
     qualitiesAndSizes.append((currQ, currSize))
   }
 
-  // If we reach here, we are sure that no iteration's file size is between the target range [minSize, maxSize],
-  // except for the last iteration, which is fine.
-  assert(qualitiesAndSizes.count >= 1)
+  assert(!qualitiesAndSizes.isEmpty)
 
-  // Find the file size smaller than and closest to maxSize.
-  var tuple = qualitiesAndSizes.filter({ (tuple) in tuple.1 <= maxSize }).max(by: { (a, b) in a.1 < b.1 })
-  if tuple != nil {
-    return tuple!.0
+  if let bestUnderLimit =
+    qualitiesAndSizes
+    .filter({ $0.1 <= maxSize })
+    .max(by: { $0.1 < $1.1 })
+  {
+    return bestUnderLimit.0
   }
 
-  // Nothing being found means all sizes are greater than the desired size limit. Return the smallest one.
-  tuple = qualitiesAndSizes.min(by: { (a, b) in a.1 < b.1 })
-  assert(tuple != nil)
-  return tuple!.0
+  return qualitiesAndSizes.min(by: { $0.1 < $1.1 })!.0
 }

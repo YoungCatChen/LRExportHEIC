@@ -5,9 +5,6 @@ import Foundation
 #endif
 
 /// Searches final compression quality using one immutable encoding request.
-///
-/// It retains candidate files so the selected result needs no additional encode.
-/// Adaptive-HDR candidates each use ImageIO's native final gain-map generation.
 func writeSizeLimitedHEIF(
   _ request: HEIFEncodingRequest,
   to destinationURL: URL,
@@ -19,8 +16,6 @@ func writeSizeLimitedHEIF(
   let temporaryDirectoryURL = URL(
     fileURLWithPath: NSTemporaryDirectory(),
     isDirectory: true)
-
-  // Prefix the temporary filename to avoid conflicts between processes.
   let temporaryBaseName =
     UUID().uuidString + "-"
     + destinationURL.deletingPathExtension().lastPathComponent
@@ -32,29 +27,24 @@ func writeSizeLimitedHEIF(
     }
   }
 
-  func writeTempHEIFAndGetSize(_ quality: Double) -> Int64 {
+  func writeTempHEIFAndGetSize(_ quality: Double) throws -> Int64 {
     let candidateURL = temporaryDirectoryURL.appendingPathComponent(
       "\(temporaryBaseName)-\(quality).heif")
-    do {
-      try writeHEIF(
-        request,
-        to: candidateURL,
-        quality: quality,
-        verbose: verbose)
-      candidateURLsByQuality[quality] = candidateURL
-      let resources = try candidateURL.resourceValues(forKeys: [.fileSizeKey])
-      let fileSize = resources.fileSize!
-      if verbose {
-        print("Output File Size: \(fileSize)")
-      }
-      return Int64(fileSize)
-    } catch let error {
-      fatalError("Cannot write temp HEIF image and get file size: \(error.localizedDescription)")
+    try writeHEIF(
+      request,
+      to: candidateURL,
+      quality: quality,
+      verbose: verbose)
+    candidateURLsByQuality[quality] = candidateURL
+    let resources = try candidateURL.resourceValues(forKeys: [.fileSizeKey])
+    let fileSize = Int64(resources.fileSize ?? 0)
+    if verbose {
+      print("Output File Size: \(fileSize)")
     }
+    return fileSize
   }
 
-  // In multiple attempts, generate the images and try to find the fittest quality.
-  let quality = qualitySearch(
+  let quality = try qualitySearch(
     byTargetFileSize: size,
     withAccuracy: sizeAccuracy,
     withinRange: qualityRange,
@@ -64,18 +54,12 @@ func writeSizeLimitedHEIF(
     print("Chosen Output Quality: \(quality)")
   }
 
-  let chosenURL = candidateURLsByQuality[quality]
-
-  if let chosenURL {
-    // We have generated an image with given quality.
+  if let chosenURL = candidateURLsByQuality[quality] {
     if verbose {
       print("Moving \(chosenURL) to \(destinationURL)")
     }
-    // Move the right file from the temp directory to the final directory.
     try replaceItem(at: destinationURL, withItemAt: chosenURL)
-
   } else {
-    // We have NOT generated an image with given quality. (qualitySearch may have returned early.)
     try writeHEIF(
       request,
       to: destinationURL,

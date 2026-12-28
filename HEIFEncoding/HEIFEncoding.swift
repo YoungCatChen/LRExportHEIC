@@ -38,15 +38,12 @@ public struct HEIFEncodingRequest {
 }
 
 public enum HEIFEncodingError: Error, CustomStringConvertible {
-  case adaptiveHDRRequiresMacOS15
   case imageDimensionsDoNotMatch(CGSize, CGSize)
   case invalidCompressionQuality(Double)
   case metadataCopyFailed(String)
 
   public var description: String {
     switch self {
-    case .adaptiveHDRRequiresMacOS15:
-      return "Adaptive HDR HEIF encoding requires macOS 15 or newer"
     case .imageDimensionsDoNotMatch(let primarySize, let alternateSize):
       return "Primary and alternate image dimensions do not match: "
         + "\(primarySize.width)x\(primarySize.height) vs "

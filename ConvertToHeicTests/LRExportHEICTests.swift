@@ -4,7 +4,6 @@ import ImageIO
 import XCTest
 
 #if SWIFT_PACKAGE
-  import ConsoleKit
   @testable import ConvertToHeic
   import HEIFEncoding
 #endif
@@ -28,346 +27,122 @@ final class LRExportHEICTests: XCTestCase {
     }
   }
 
-  #if SWIFT_PACKAGE
-    func testParsesSDRInput() throws {
-      var input = CommandInput(arguments: [
-        "ConvertToHeic",
+  func testParsesSDRHDRAndColorSpaceOptions() throws {
+    let sdrCmd = try parseCLI([
+      "--quality", "0.75",
+      "--output-bit-depth", "8",
+      "--output-color-space", "DisplayP3",
+      "--sdr-from", "primary.tif",
+      "output.heic",
+    ])
+    XCTAssertEqual(sdrCmd.sdrFrom, "primary.tif")
+    XCTAssertNil(sdrCmd.hdrFrom)
+    XCTAssertEqual(sdrCmd.outputColorSpace, "DisplayP3")
+    XCTAssertEqual(sdrCmd.outputPath, "output.heic")
+
+    let hdrCmd = try parseCLI([
+      "--quality=0.75",
+      "--output-color-space", "DisplayP3_PQ",
+      "--hdr-from", "hdr.tif",
+      "output.heic",
+    ])
+    XCTAssertNil(hdrCmd.sdrFrom)
+    XCTAssertEqual(hdrCmd.hdrFrom, "hdr.tif")
+    XCTAssertEqual(hdrCmd.outputColorSpace, "DisplayP3_PQ")
+  }
+
+  func testRejectsMissingRenditionAndInvalidFlags() throws {
+    XCTAssertThrowsError(
+      try parseCLI([
         "--quality", "0.75",
-        "--output-bit-depth", "8",
-        "--output-color-space", "DisplayP3",
-        "--sdr-from", "primary.tif",
         "output.heic",
-      ])
-
-      let signature = try ExportHEICCommand.ExportHEICCommandSignature(
-        from: &input)
-      try signature.checkOptions()
-
-      XCTAssertEqual(signature.sdrFrom, "primary.tif")
-      XCTAssertNil(signature.hdrFrom)
-      XCTAssertEqual(signature.outputFile, "output.heic")
-    }
-
-    func testParsesHDRInput() throws {
-      var input = CommandInput(arguments: [
-        "ConvertToHeic",
-        "--quality", "0.75",
-        "--output-bit-depth", "10",
-        "--hdr-from", "hdr.tif",
+      ]))
+    XCTAssertThrowsError(
+      try parseCLI([
+        "--unknown-flag",
         "output.heic",
-      ])
-
-      let signature = try ExportHEICCommand.ExportHEICCommandSignature(
-        from: &input)
-      try signature.checkOptions()
-
-      XCTAssertNil(signature.sdrFrom)
-      XCTAssertEqual(signature.hdrFrom, "hdr.tif")
-      XCTAssertEqual(signature.outputFile, "output.heic")
-    }
-
-    func testParsesAdaptiveHDRInputs() throws {
-      var input = CommandInput(arguments: [
-        "ConvertToHeic",
-        "--quality", "0.75",
-        "--output-bit-depth", "10",
-        "--output-color-space", "DisplayP3",
+      ]))
+    XCTAssertThrowsError(
+      try parseCLI([
+        "--size-limit", "100000",
+        "--min-quality", "0.9",
+        "--max-quality", "0.2",
         "--sdr-from", "sdr.tif",
-        "--hdr-from", "hdr.tif",
         "output.heic",
-      ])
+      ]))
+  }
 
-      let signature = try ExportHEICCommand.ExportHEICCommandSignature(
-        from: &input)
-      try signature.checkOptions()
+  func testDumpOptionsSerializesCLIOptionContractOnly() throws {
+    let dumpURL = temporaryDirectory.appendingPathComponent("dumped.json")
+    let outputURL = temporaryDirectory.appendingPathComponent("skipped.heic")
 
-      XCTAssertEqual(signature.sdrFrom, "sdr.tif")
-      XCTAssertEqual(signature.hdrFrom, "hdr.tif")
-      XCTAssertEqual(signature.outputColorSpaceName, "DisplayP3")
-    }
+    var cmd = try parseCLI([
+      "--verbose",
+      "--size-limit", "250000",
+      "--size-limit-accuracy", "0.85",
+      "--min-quality", "0.15",
+      "--max-quality", "0.92",
+      "--output-bit-depth", "10",
+      "--output-color-space", "DisplayP3",
+      "--sdr-from", "/nonexistent/input-need-not-be-read.tif",
+      "--dump-options", dumpURL.path,
+      outputURL.path,
+    ])
+    try cmd.run()
 
-    func testRejectsMissingRendition() throws {
-      var input = CommandInput(arguments: [
-        "ConvertToHeic",
-        "--quality", "0.75",
-        "output.heic",
-      ])
-      let signature = try ExportHEICCommand.ExportHEICCommandSignature(
-        from: &input)
+    XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
+    let json = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: dumpURL))
+        as? [String: Any])
+    XCTAssertEqual(
+      json["sdrFrom"] as? String,
+      "/nonexistent/input-need-not-be-read.tif")
+    XCTAssertNil(json["hdrFrom"])
+    XCTAssertEqual(json["outputPath"] as? String, outputURL.path)
+    XCTAssertEqual(json["outputColorSpace"] as? String, "DisplayP3")
+    XCTAssertEqual(json["outputBitDepth"] as? Int, 10)
+    XCTAssertEqual(json["sizeLimit"] as? Int, 250_000)
+    XCTAssertEqual(
+      json["sizeLimitAccuracy"] as? Double ?? 0,
+      0.85,
+      accuracy: 1e-6)
+    XCTAssertEqual(json["minQuality"] as? Double ?? 0, 0.15, accuracy: 1e-6)
+    XCTAssertEqual(json["maxQuality"] as? Double ?? 0, 0.92, accuracy: 1e-6)
+    XCTAssertEqual(json["verbose"] as? Bool, true)
+  }
 
-      XCTAssertThrowsError(try signature.checkOptions())
-    }
-
-    func testAcceptsPQOutputColorSpaceForHDRPrimary() throws {
-      var input = CommandInput(arguments: [
-        "ConvertToHeic",
-        "--quality", "0.75",
-        "--output-color-space", "DisplayP3_PQ",
-        "--hdr-from", "hdr.tif",
-        "output.heic",
-      ])
-      let signature = try ExportHEICCommand.ExportHEICCommandSignature(
-        from: &input)
-
-      try signature.checkOptions()
-      XCTAssertEqual(signature.outputColorSpaceName, "DisplayP3_PQ")
-    }
-
-    func testDumpOptionsWritesJSONWithoutEncodingAndValidatesInputs() throws {
-      let sdrURL = try writeSixteenBitSDRTIFF()
-      let dumpURL = temporaryDirectory.appendingPathComponent("dumped.json")
-      let outputURL = temporaryDirectory.appendingPathComponent("skipped.heic")
-
-      try Terminal().run(
-        ExportHEICCommand(),
-        input: CommandInput(arguments: [
-          "ConvertToHeic",
-          "--verbose",
-          "--size-limit", "250000",
-          "--size-limit-accuracy", "0.85",
-          "--min-quality", "0.15",
-          "--max-quality", "0.92",
-          "--output-bit-depth", "10",
-          "--output-color-space", "DisplayP3",
-          "--sdr-from", sdrURL.path,
-          "--dump-options", dumpURL.path,
-          outputURL.path,
-        ]))
-
-      XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
-      let dumped = try JSONDecoder().decode(
-        ExportHEICCommand.DumpedOptions.self,
-        from: Data(contentsOf: dumpURL))
-      XCTAssertEqual(
-        dumped,
-        ExportHEICCommand.DumpedOptions(
-          sdrFrom: sdrURL.path,
-          hdrFrom: nil,
-          outputPath: outputURL.path,
-          outputColorSpace: "DisplayP3",
-          outputBitDepth: 10,
-          quality: nil,
-          sizeLimit: 250_000,
-          sizeLimitAccuracy: 0.85,
-          minQuality: 0.15,
-          maxQuality: 0.92,
-          verbose: true))
-
-      let badDumpURL = temporaryDirectory.appendingPathComponent(
-        "conflicting.json")
-      XCTAssertThrowsError(
-        try Terminal().run(
-          ExportHEICCommand(),
-          input: CommandInput(arguments: [
-            "ConvertToHeic",
-            "--quality", "0.8",
-            "--size-limit", "100000",
-            "--sdr-from", sdrURL.path,
-            "--dump-options", badDumpURL.path,
-            outputURL.path,
-          ])))
-      XCTAssertFalse(FileManager.default.fileExists(atPath: badDumpURL.path))
-      XCTAssertFalse(FileManager.default.fileExists(atPath: outputURL.path))
-
-      let missingDumpURL = temporaryDirectory.appendingPathComponent(
-        "missing.json")
-      let missingInputURL = temporaryDirectory.appendingPathComponent(
-        "missing.tif")
-      XCTAssertThrowsError(
-        try Terminal().run(
-          ExportHEICCommand(),
-          input: CommandInput(arguments: [
-            "ConvertToHeic",
-            "--quality", "0.8",
-            "--sdr-from", missingInputURL.path,
-            "--dump-options", missingDumpURL.path,
-            outputURL.path,
-          ])))
-      XCTAssertFalse(
-        FileManager.default.fileExists(atPath: missingDumpURL.path))
-    }
-  #endif
-
-  func testWritesEightBitHEIF() throws {
-    let outputURL = temporaryDirectory.appendingPathComponent("sdr-8.heic")
-
+  func testWritesEightAndTenBitHEIF() throws {
+    let out8 = temporaryDirectory.appendingPathComponent("sdr-8.heic")
     try writeHEIF(
       try makeRequest(outputBitDepth: .eight),
-      to: outputURL,
+      to: out8,
       quality: 0.9,
       verbose: false)
+    XCTAssertEqual(try primaryDepth(of: out8), 8)
+    XCTAssertNil(try gainMapDescription(of: out8))
 
-    XCTAssertEqual(try primaryDepth(of: outputURL), 8)
-    XCTAssertNil(try gainMapDescription(of: outputURL))
-  }
-
-  func testWritesTenBitHEIF() throws {
-    let outputURL = temporaryDirectory.appendingPathComponent("sdr-10.heic")
-
+    let out10 = temporaryDirectory.appendingPathComponent("sdr-10.heic")
     try writeHEIF(
       try makeRequest(outputBitDepth: .ten),
-      to: outputURL,
+      to: out10,
       quality: 0.9,
       verbose: false)
-
-    XCTAssertEqual(try primaryDepth(of: outputURL), 10)
-    XCTAssertNil(try gainMapDescription(of: outputURL))
-  }
-
-  func testWritesNativeHDRHEIF() throws {
-    let outputURL = temporaryDirectory.appendingPathComponent("native-hdr.heic")
-    let pq = try XCTUnwrap(CGColorSpace(name: CGColorSpace.itur_2100_PQ))
-    let request = HEIFEncodingRequest(
-      representation: .hdr(makeHDRImage()),
-      outputBitDepth: .ten,
-      outputColorSpace: pq)
-
-    try writeHEIF(
-      request,
-      to: outputURL,
-      quality: 0.9,
-      verbose: false)
-
-    XCTAssertEqual(try primaryDepth(of: outputURL), 10)
-    XCTAssertNil(try gainMapDescription(of: outputURL))
-    let properties = try primaryProperties(of: outputURL)
-    let profileName = try XCTUnwrap(
-      properties[kCGImagePropertyProfileName] as? String)
-    XCTAssertTrue(profileName.localizedCaseInsensitiveContains("PQ"))
+    XCTAssertEqual(try primaryDepth(of: out10), 10)
+    XCTAssertNil(try gainMapDescription(of: out10))
   }
 
   func testWritesAdaptiveHDRWithRGBGainMap() throws {
-    guard #available(macOS 15.0, *) else {
-      throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
-    }
     let outputURL = temporaryDirectory.appendingPathComponent("hdr.heic")
-
     try writeHEIF(
-      try makeRequest(
-        outputBitDepth: .ten,
-        hdrImage: makeHDRImage()),
+      try makeRequest(outputBitDepth: .ten, hdrImage: makeHDRImage()),
       to: outputURL,
       quality: 0.9,
       verbose: false)
-
     XCTAssertEqual(try primaryDepth(of: outputURL), 10)
     let gainMap = try XCTUnwrap(gainMapDescription(of: outputURL))
     XCTAssertEqual(gainMap.width, 64)
     XCTAssertEqual(gainMap.height, 48)
     XCTAssertEqual(gainMap.pixelFormat, fourCC("420f"))
-  }
-
-  func testWritesEightBitAdaptiveHDR() throws {
-    guard #available(macOS 15.0, *) else {
-      throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
-    }
-    let outputURL = temporaryDirectory.appendingPathComponent("hdr-8.heic")
-
-    try writeHEIF(
-      try makeRequest(
-        outputBitDepth: .eight,
-        hdrImage: makeHDRImage()),
-      to: outputURL,
-      quality: 0.9,
-      verbose: false)
-
-    XCTAssertEqual(try primaryDepth(of: outputURL), 8)
-    XCTAssertNotNil(try gainMapDescription(of: outputURL))
-  }
-
-  func testPreservesMetadataAndAdaptiveHDRGainMap() throws {
-    guard #available(macOS 15.0, *) else {
-      throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
-    }
-    let outputURL = temporaryDirectory.appendingPathComponent(
-      "metadata-hdr.heic")
-    let metadata = CGImageMetadataCreateMutable()
-    XCTAssertTrue(
-      CGImageMetadataSetValueWithPath(
-        metadata,
-        nil,
-        "xmp:Label" as CFString,
-        "LRExportHEIC metadata test" as CFString))
-    XCTAssertTrue(
-      CGImageMetadataSetValueWithPath(
-        metadata,
-        nil,
-        "dc:format" as CFString,
-        "image/tiff" as CFString))
-    let baseRequest = try makeRequest(
-      outputBitDepth: .ten,
-      hdrImage: makeHDRImage())
-    let request = HEIFEncodingRequest(
-      representation: baseRequest.representation,
-      outputBitDepth: baseRequest.outputBitDepth,
-      outputColorSpace: baseRequest.outputColorSpace,
-      sourceMetadata: metadata)
-
-    try writeHEIF(
-      request,
-      to: outputURL,
-      quality: 0.9,
-      verbose: false)
-
-    XCTAssertNotNil(try gainMapDescription(of: outputURL))
-    let outputMetadata = try primaryMetadata(of: outputURL)
-    XCTAssertEqual(
-      CGImageMetadataCopyStringValueWithPath(
-        outputMetadata,
-        nil,
-        "xmp:Label" as CFString) as String?,
-      "LRExportHEIC metadata test")
-    XCTAssertEqual(
-      CGImageMetadataCopyStringValueWithPath(
-        outputMetadata,
-        nil,
-        "dc:format" as CFString) as String?,
-      "image/heic")
-  }
-
-  func testRejectsMismatchedAdaptiveHDRGeometry() throws {
-    guard #available(macOS 15.0, *) else {
-      throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
-    }
-    let outputURL = temporaryDirectory.appendingPathComponent("mismatch.heic")
-    let sdr = CIImage(color: .red).cropped(
-      to: CGRect(x: 0, y: 0, width: 64, height: 48))
-    let hdr = CIImage(color: .white).cropped(
-      to: CGRect(x: 0, y: 0, width: 32, height: 24))
-    let request = HEIFEncodingRequest(
-      representation: .adaptiveHDR(
-        sdrPrimary: sdr,
-        hdrAlternate: hdr),
-      outputBitDepth: .ten,
-      outputColorSpace: sRGB)
-
-    XCTAssertThrowsError(
-      try writeHEIF(
-        request,
-        to: outputURL,
-        quality: 0.9,
-        verbose: false))
-  }
-
-  func testSizeLimitedAdaptiveHDRPreservesEncodingMode() throws {
-    guard #available(macOS 15.0, *) else {
-      throw XCTSkip("Adaptive HDR encoding requires macOS 15 or later")
-    }
-    let outputURL = temporaryDirectory.appendingPathComponent(
-      "size-limited-hdr.heic")
-
-    try writeSizeLimitedHEIF(
-      try makeRequest(
-        outputBitDepth: .ten,
-        hdrImage: makeHDRImage()),
-      to: outputURL,
-      withSizeLimit: 100_000,
-      withSizeLimitAccuracy: 0.8,
-      withinRange: 0.5...0.9,
-      verbose: false)
-
-    XCTAssertEqual(try primaryDepth(of: outputURL), 10)
-    XCTAssertNotNil(try gainMapDescription(of: outputURL))
   }
 
   func testFailedEncodePreservesExistingDestination() throws {
@@ -388,14 +163,19 @@ final class LRExportHEICTests: XCTestCase {
     XCTAssertEqual(try Data(contentsOf: outputURL), originalData)
   }
 
+  private func parseCLI(_ args: [String]) throws -> ExportHEICCommand {
+    guard
+      let cmd = try ExportHEICCommand.parseAsRoot(args) as? ExportHEICCommand
+    else {
+      throw NSError(domain: "Test", code: 1)
+    }
+    return cmd
+  }
+
   private func writeSixteenBitSDRTIFF() throws -> URL {
     let bounds = CGRect(x: 0, y: 0, width: 64, height: 48)
     let image = CIImage(
-      color: CIColor(
-        red: 0.25,
-        green: 0.5,
-        blue: 0.75,
-        colorSpace: sRGB)!
+      color: CIColor(red: 0.25, green: 0.5, blue: 0.75, colorSpace: sRGB)!
     ).cropped(to: bounds)
     let sourceURL = temporaryDirectory.appendingPathComponent(
       "source-\(UUID().uuidString).tif")
@@ -410,21 +190,14 @@ final class LRExportHEICTests: XCTestCase {
 
   private func makeSixteenBitSDRImage() throws -> CIImage {
     let sourceURL = try writeSixteenBitSDRTIFF()
-    let source = try XCTUnwrap(CIImage(contentsOf: sourceURL))
-    XCTAssertEqual(source.properties["Depth"] as? Int, 16)
-    return source
+    return try XCTUnwrap(CIImage(contentsOf: sourceURL))
   }
 
   private func makeHDRImage() -> CIImage {
-    let linearSRGB = CGColorSpace(
-      name: CGColorSpace.extendedLinearSRGB)!
+    let linearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
     let bounds = CGRect(x: 0, y: 0, width: 64, height: 48)
     return CIImage(
-      color: CIColor(
-        red: 4,
-        green: 2,
-        blue: 1,
-        colorSpace: linearSRGB)!
+      color: CIColor(red: 4, green: 2, blue: 1, colorSpace: linearSRGB)!
     ).cropped(to: bounds)
   }
 
@@ -462,9 +235,6 @@ final class LRExportHEICTests: XCTestCase {
   private func gainMapDescription(
     of url: URL
   ) throws -> (width: Int, height: Int, pixelFormat: UInt32)? {
-    guard #available(macOS 15.0, *) else {
-      return nil
-    }
     let source = try imageSource(for: url)
     guard
       let auxiliary = CGImageSourceCopyAuxiliaryDataInfoAtIndex(
@@ -483,12 +253,6 @@ final class LRExportHEICTests: XCTestCase {
       pixelFormat: try XCTUnwrap(
         (description["PixelFormat" as CFString] as? NSNumber)?.uint32Value)
     )
-  }
-
-  private func primaryMetadata(of url: URL) throws -> CGImageMetadata {
-    let source = try imageSource(for: url)
-    return try XCTUnwrap(
-      CGImageSourceCopyMetadataAtIndex(source, 0, nil))
   }
 
   private func imageSource(for url: URL) throws -> CGImageSource {

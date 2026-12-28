@@ -138,7 +138,7 @@ function Mocks.install(hostConfig)
     state.cliCalls[#state.cliCalls + 1] = call
     writeText(
       assert(call.outputPath),
-      'MOCK_HEIC:' .. tostring(call.outputColorSpace)
+      'MOCK_HEIC:' .. tostring(call.outputBitDepth)
     )
     return 0
   end

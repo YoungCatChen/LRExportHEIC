@@ -133,13 +133,7 @@ private final class HDRImageAnalyzer {
     ]
     let gainMap = CIImage(contentsOf: url, options: gainOptions)
     if let gainMap {
-      guard #available(macOS 14.0, *) else {
-        throw ToolError.unsupported(
-          "Adaptive HDR expansion requires macOS 14 or later")
-      }
-      if #available(macOS 15.0, *),
-        let metadata = gainMapMetadata(gainMap)
-      {
+      if let metadata = gainMapMetadata(gainMap) {
         let baseIsHDR = metadata.baseHeadroom > metadata.alternateHeadroom
         let alternate =
           baseIsHDR
@@ -315,10 +309,6 @@ private final class HDRImageAnalyzer {
     quality: Double,
     force: Bool
   ) throws {
-    guard #available(macOS 15.0, *) else {
-      throw ToolError.unsupported(
-        "Explicit adaptive HDR encoding requires macOS 15 or later")
-    }
     guard (0...1).contains(quality) else {
       throw ToolError.invalidArguments("Quality must be between 0 and 1")
     }
@@ -425,17 +415,11 @@ private final class HDRImageAnalyzer {
   }
 
   private func contentHeadroom(_ image: CIImage) -> Float {
-    if #available(macOS 15.0, *) {
-      return image.contentHeadroom
-    }
-    if let value = image.properties["Headroom"] as? NSNumber {
-      return value.floatValue
-    }
-    return 1
+    image.contentHeadroom
   }
 
   private func gainMapChannelCount(_ gainMap: CIImage) -> Int? {
-    if #available(macOS 15.0, *), let metadata = gainMapMetadata(gainMap) {
+    if let metadata = gainMapMetadata(gainMap) {
       return metadata.channelCount
     }
     let key = kCGImageAuxiliaryDataInfoMetadata as String
@@ -449,7 +433,6 @@ private final class HDRImageAnalyzer {
     return nil
   }
 
-  @available(macOS 15.0, *)
   private func gainMapMetadata(
     _ gainMap: CIImage
   ) -> GainMapMetadataSummary? {

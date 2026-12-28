@@ -74,11 +74,9 @@ that export to `Hard Drive`, but those files keep Lightroom's extension
 
 macOS only; okay on both Apple M1-M5 chips and Intel chips.
 
-Because the CLI component is using macOS APIs to create the HEIC/HEIF file,
-the only supported platform is macOS. Theoretically there should be nothing
-preventing SDR export from working on earlier versions, but I have only
-personally tested it on macOS Monterey (v12+). HDR HEIC export requires
-macOS 15 or newer. It definitely won’t work on Windows.
+Because the CLI component uses modern macOS ImageIO, Core Image, and Metal APIs
+to create HEIC/HEIF files, macOS 15 (Sequoia) or newer is required. It will not
+work on Windows.
 
 I have tested the plugin to work with Lightroom Classic version v11 and newer.
 

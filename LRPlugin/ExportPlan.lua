@@ -160,17 +160,6 @@ function ExportPlan.new(properties)
       .. (properties.HEICQuality / 100)
   end
 
-  -- Lightroom TIFF profiles may use a linear transfer function that should
-  -- not be copied to the final HEIF. Keep the intended gamut and transfer
-  -- function explicit for both SDR and native-HDR output.
-  local outputColorSpace = colorSpace.output
-  if properties.HEICUseHDR and hdrMode == Model.hdrModes.hdrOnly then
-    outputColorSpace = assert(colorSpace.hdrOutput)
-  end
-  commandPrefix = commandPrefix
-    .. ' --output-color-space '
-    .. shellQuote(outputColorSpace)
-
   return setmetatable({
     primaryProfile = primaryProfile,
     alternateProfile = alternateProfile,

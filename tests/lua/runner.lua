@@ -298,7 +298,6 @@ test('encoding_cli_contracts_and_shared_subsession', function(st)
     assert(c[7] == '-' or res.heicRelay.HEICColorSpace == c[7])
     local call, t1 = st.cliCalls[#st.cliCalls], st.renderedTasks[r0 + 1]
     assert(call.verbose and call.outputBitDepth == bits)
-    assert(call.outputColorSpace == c[6])
     assert(t1.bitDepth == 16 and t1.colorSpace == c[4])
     if c[5] ~= '-' then
       local t2 = st.renderedTasks[r0 + 2]
@@ -497,6 +496,18 @@ test('bridge_filter_sdr_srgb_8bit', function(st)
   assert(i.exists and i.uti == 'public.heic' and i.bitDepth == 8)
   assert(not i.hasISOGainMap and has(i.profileName, 'sRGB'))
   assert(i.cameraModel == 'Canon EOS R5' and i.dcFormat == 'image/heic')
+end, true)
+
+test('bridge_service_native_hdr_rec2020_10bit', function(st)
+  st.realCli = true
+  local out = st:dir('real_hdr_only')
+  local s = { HEICBitDepth = 10, HEICColorSpace = 'Rec2020' }
+  s.HEICUseHDR, s.HEICHDRMode, s.HEICQuality = true, 'hdrOnly', 80
+  assert(exportPhotos({ st:photo('r/HDR.CR3') }, out, s).ok)
+  local i = inspect(out .. '/HDR.heic')
+  assert(i.exists and i.uti == 'public.heic' and i.bitDepth == 10)
+  assert(not i.hasISOGainMap and has(i.profileName, '2020'))
+  assert(has(i.profileName, 'PQ') and (i.hdrHeadroom or 0) > 1.5)
 end, true)
 
 local AgDate, AgEventLoop = import 'AgDate', import 'AgEventLoop'

@@ -16,6 +16,8 @@
 		A100000D2C20000000E05595 /* HEIFWriter.swift in Sources */ = {isa = PBXBuildFile; fileRef = A10000092C20000000E05595 /* HEIFWriter.swift */; };
 		A10000042B55C02D00E05595 /* WriteSizeLimitedHEIF.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79792B55C02D00E05595 /* WriteSizeLimitedHEIF.swift */; };
 		A100000E2C20000000E05595 /* ExportHEICCommand.swift in Sources */ = {isa = PBXBuildFile; fileRef = F35C79742B55C02D00E05595 /* ExportHEICCommand.swift */; };
+		A10000122C20000000E05595 /* ColorSpaceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F2C20000000E05595 /* ColorSpaceResolver.swift */; };
+		A10000132C20000000E05595 /* ColorSpaceResolver.swift in Sources */ = {isa = PBXBuildFile; fileRef = A100000F2C20000000E05595 /* ColorSpaceResolver.swift */; };
 		F30AC0362B55B9A10062A2FD /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = F30AC0352B55B9A10062A2FD /* main.swift */; };
 		F3563CF22B55B76F002CB007 /* ConverterWrapperApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3563CF12B55B76F002CB007 /* ConverterWrapperApp.swift */; };
 		F3563CF42B55B76F002CB007 /* ContentView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F3563CF32B55B76F002CB007 /* ContentView.swift */; };
@@ -79,6 +81,7 @@
 		F35C79762B55C02D00E05595 /* QualitySearch.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = QualitySearch.swift; sourceTree = "<group>"; };
 		A10000012B55C02D00E05595 /* HEIFEncoding.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HEIFEncoding.swift; sourceTree = "<group>"; };
 		A10000092C20000000E05595 /* HEIFWriter.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = HEIFWriter.swift; sourceTree = "<group>"; };
+		A100000F2C20000000E05595 /* ColorSpaceResolver.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = ColorSpaceResolver.swift; sourceTree = "<group>"; };
 		F35C79792B55C02D00E05595 /* WriteSizeLimitedHEIF.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = WriteSizeLimitedHEIF.swift; sourceTree = "<group>"; };
 		F35C79842B55C18400E05595 /* Foundation.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = Foundation.framework; path = System/Library/Frameworks/Foundation.framework; sourceTree = SDKROOT; };
 		F35C79892B55C1AC00E05595 /* CoreImage.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = CoreImage.framework; path = System/Library/Frameworks/CoreImage.framework; sourceTree = SDKROOT; };
@@ -150,6 +153,7 @@
 		A10000022B55C02D00E05595 /* HEIFEncoding */ = {
 			isa = PBXGroup;
 			children = (
+				A100000F2C20000000E05595 /* ColorSpaceResolver.swift */,
 				A10000012B55C02D00E05595 /* HEIFEncoding.swift */,
 				A10000092C20000000E05595 /* HEIFWriter.swift */,
 			);
@@ -326,6 +330,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A10000032B55C02D00E05595 /* HEIFEncoding.swift in Sources */,
+				A10000132C20000000E05595 /* ColorSpaceResolver.swift in Sources */,
 				A100000D2C20000000E05595 /* HEIFWriter.swift in Sources */,
 				A100000E2C20000000E05595 /* ExportHEICCommand.swift in Sources */,
 				0C6122982B64A97B00C51150 /* QualitySearch.swift in Sources */,
@@ -342,6 +347,7 @@
 				0C6122952B64A7F900C51150 /* QualitySearch.swift in Sources */,
 				F35C797A2B55C02D00E05595 /* ExportHEICCommand.swift in Sources */,
 				F35C797D2B55C02D00E05595 /* HEIFEncoding.swift in Sources */,
+				A10000122C20000000E05595 /* ColorSpaceResolver.swift in Sources */,
 				A100000C2C20000000E05595 /* HEIFWriter.swift in Sources */,
 				F35C797F2B55C02D00E05595 /* WriteSizeLimitedHEIF.swift in Sources */,
 				F30AC0362B55B9A10062A2FD /* main.swift in Sources */,

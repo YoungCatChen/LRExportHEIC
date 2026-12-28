@@ -7,11 +7,7 @@ public enum HEIFBitDepth: Int {
   case ten = 10
 }
 
-/// The complete pixel representation requested for one HEIF file.
-///
-/// Adaptive HDR always uses an SDR primary and an HDR alternate. Keeping the
-/// three supported forms in one enum prevents unsupported primary/alternate
-/// combinations from reaching the writer.
+/// The pixel representation to encode into one HEIF container.
 public enum HEIFRepresentation {
   case sdr(CIImage)
   case hdr(CIImage)
@@ -21,18 +17,15 @@ public enum HEIFRepresentation {
 public struct HEIFEncodingRequest {
   public let representation: HEIFRepresentation
   public let outputBitDepth: HEIFBitDepth
-  public let outputColorSpace: CGColorSpace
   public let sourceMetadata: CGImageMetadata?
 
   public init(
     representation: HEIFRepresentation,
     outputBitDepth: HEIFBitDepth,
-    outputColorSpace: CGColorSpace,
     sourceMetadata: CGImageMetadata? = nil
   ) {
     self.representation = representation
     self.outputBitDepth = outputBitDepth
-    self.outputColorSpace = outputColorSpace
     self.sourceMetadata = sourceMetadata
   }
 }

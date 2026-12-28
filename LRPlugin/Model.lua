@@ -4,8 +4,6 @@ local Model = {}
 ---@field title string
 ---@field sdr string
 ---@field hdr? string
----@field output string
----@field hdrOutput? string
 
 ---@type table<string, ColorSpaceSpec>
 Model.colorSpaces = {
@@ -13,27 +11,20 @@ Model.colorSpaces = {
     title = 'sRGB',
     sdr = 'sRGB',
     hdr = 'sRGB_hdr',
-    output = 'SRGB',
-    hdrOutput = 'ITUR_709_PQ',
   },
   DisplayP3 = {
     title = 'Display P3',
     sdr = 'DisplayP3',
     hdr = 'p3_hdr',
-    output = 'DisplayP3',
-    hdrOutput = 'DisplayP3_PQ',
   },
   AdobeRGB1998 = {
     title = 'Adobe RGB',
     sdr = 'AdobeRGB',
-    output = 'AdobeRGB1998',
   },
   Rec2020 = {
     title = 'Rec. 2020',
     sdr = 'Rec2020',
     hdr = 'Rec2020_hdr',
-    output = 'ITUR_2020',
-    hdrOutput = 'ITUR_2100_PQ',
   },
 }
 

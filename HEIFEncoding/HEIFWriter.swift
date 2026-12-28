@@ -55,11 +55,14 @@ public func writeHEIF(
     ]
   }
 
+  let outputColorSpace = ColorSpaceResolver.resolveOutputColorSpace(
+    for: request.representation)
+
   try writeCoreImageHEIF(
     primaryImage,
     to: encodedURL,
     outputBitDepth: request.outputBitDepth,
-    outputColorSpace: request.outputColorSpace,
+    outputColorSpace: outputColorSpace,
     quality: quality,
     options: options,
     context: context)
@@ -73,7 +76,7 @@ public func writeHEIF(
   if verbose {
     print("Output URL: \(url)")
     print("Output Quality: \(quality)")
-    print("Output color space: \(request.outputColorSpace)")
+    print("Output color space: \(outputColorSpace)")
     print("Output bit depth: \(request.outputBitDepth.rawValue)")
     print("Output HDR: \(isHDR)")
   }

@@ -21,19 +21,9 @@ enum ExportHEICError: Error, CustomStringConvertible {
 struct ExportHEICCommand: ParsableCommand, Encodable {
   static let configuration = CommandConfiguration(
     commandName: "ConvertToHeic",
-    abstract: "Export authored SDR and HDR renditions as HEIC."
+    abstract:
+      "Export authored SDR and HDR renditions as HEIC, preserving input color gamut."
   )
-
-  private static let allowedColorSpaceNames: [String] = [
-    CGColorSpace.sRGB,
-    CGColorSpace.displayP3,
-    CGColorSpace.adobeRGB1998,
-    CGColorSpace.itur_2020,
-    CGColorSpace.rommrgb,
-    CGColorSpace.itur_709_PQ,
-    CGColorSpace.displayP3_PQ,
-    CGColorSpace.itur_2100_PQ,
-  ].map { ($0 as String).replacingOccurrences(of: "kCGColorSpace", with: "") }
 
   @Option(name: .long, help: "Path to the authored SDR rendition.")
   var sdrFrom: String?
@@ -73,12 +63,6 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
 
   @Option(
     name: .long,
-    help: "Output color space. Omit to infer from the primary input."
-  )
-  var outputColorSpace: String?
-
-  @Option(
-    name: .long,
     help: "Primary image bit depth (8 or 10; defaults to input bit depth)."
   )
   var outputBitDepth: Int?
@@ -103,7 +87,6 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     case sizeLimitAccuracy
     case minQuality
     case maxQuality
-    case outputColorSpace
     case outputBitDepth
     case verbose
     case outputPath
@@ -118,7 +101,6 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     try container.encodeIfPresent(sizeLimitAccuracy, forKey: .sizeLimitAccuracy)
     try container.encodeIfPresent(minQuality, forKey: .minQuality)
     try container.encodeIfPresent(maxQuality, forKey: .maxQuality)
-    try container.encodeIfPresent(outputColorSpace, forKey: .outputColorSpace)
     try container.encodeIfPresent(outputBitDepth, forKey: .outputBitDepth)
     try container.encode(verbose, forKey: .verbose)
     try container.encode(outputPath, forKey: .outputPath)
@@ -165,9 +147,6 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     if let minQ = minQuality, let maxQ = maxQuality, minQ > maxQ {
       throw ValidationError("--min-quality must not exceed --max-quality")
     }
-    if let cs = outputColorSpace, !Self.allowedColorSpaceNames.contains(cs) {
-      throw ValidationError("Unsupported --output-color-space \(cs)")
-    }
     if let depth = outputBitDepth, depth != 8 && depth != 10 {
       throw ValidationError("--output-bit-depth must be 8 or 10")
     }
@@ -198,39 +177,34 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
     let sourceBitDepth = primaryImage.properties["Depth"] as? Int ?? 8
     let resolvedBitDepth = HEIFBitDepth(
       rawValue: outputBitDepth ?? (sourceBitDepth > 8 ? 10 : 8))!
-    let explicitColorSpace = outputColorSpace.flatMap {
-      CGColorSpace(name: "kCGColorSpace\($0)" as CFString)
-    }
 
     let representation: HEIFRepresentation
-    let resolvedColorSpace: CGColorSpace
+    let representationName: String
     switch (sdrImage, hdrImage) {
     case (.some(let sdr), .none):
       representation = .sdr(sdr)
-      resolvedColorSpace =
-        explicitColorSpace
-        ?? sdr.colorSpace
-        ?? CGColorSpace(name: CGColorSpace.sRGB)!
+      representationName = "SDR primary"
     case (.none, .some(let hdr)):
       representation = .hdr(hdr)
-      resolvedColorSpace =
-        explicitColorSpace
-        ?? hdr.colorSpace.flatMap(Self.hdrOutputColorSpace)
-        ?? CGColorSpace(name: CGColorSpace.itur_2100_PQ)!
+      representationName = "HDR primary"
     case (.some(let sdr), .some(let hdr)):
       representation = .adaptiveHDR(sdrPrimary: sdr, hdrAlternate: hdr)
-      resolvedColorSpace =
-        explicitColorSpace
-        ?? sdr.colorSpace
-        ?? CGColorSpace(name: CGColorSpace.sRGB)!
+      representationName = "SDR primary + HDR gain map"
     case (.none, .none):
       preconditionFailure("Validation accepted missing input renditions")
+    }
+
+    if verbose {
+      print("Output representation: \(representationName)")
+      print("Source primary bit depth: \(sourceBitDepth)")
+      print(
+        "Source primary color space: "
+          + String(describing: primaryImage.colorSpace))
     }
 
     let request = HEIFEncodingRequest(
       representation: representation,
       outputBitDepth: resolvedBitDepth,
-      outputColorSpace: resolvedColorSpace,
       sourceMetadata: Self.readMetadata(from: sdrURL ?? hdrURL!))
 
     if let quality {
@@ -268,19 +242,6 @@ struct ExportHEICCommand: ParsableCommand, Encodable {
       return nil
     }
     return CGImageSourceCopyMetadataAtIndex(source, 0, nil)
-  }
-
-  private static func hdrOutputColorSpace(
-    for inputColorSpace: CGColorSpace
-  ) -> CGColorSpace? {
-    let name = String(describing: inputColorSpace.name).lowercased()
-    if name.contains("display p3") || name.contains("p3") {
-      return CGColorSpace(name: CGColorSpace.displayP3_PQ)
-    }
-    if name.contains("srgb") || name.contains("709") {
-      return CGColorSpace(name: CGColorSpace.itur_709_PQ)
-    }
-    return CGColorSpace(name: CGColorSpace.itur_2100_PQ)
   }
 
   private static func requireImage(

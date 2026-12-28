@@ -330,8 +330,7 @@ private final class HDRImageAnalyzer {
         representation: .adaptiveHDR(
           sdrPrimary: sdr,
           hdrAlternate: hdr),
-        outputBitDepth: outputBitDepth,
-        outputColorSpace: sRGB)
+        outputBitDepth: outputBitDepth)
       try writeHEIF(
         request,
         to: outputURL,

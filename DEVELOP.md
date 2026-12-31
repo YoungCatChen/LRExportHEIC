@@ -7,26 +7,25 @@
 The preferred path is an Export Service Provider (`ServiceProvider.lua`),
 which owns the final destination and writes real `.heic` files. The older
 Export Filter Provider (`FilterProvider.lua`) remains available for existing
-presets. Both hand one rendered photo at a time to `HeicEncoding.lua`, which
-renders the optional HDR alternate, runs the encoder, and cleans up.
+presets. Both use `Dialog.lua` for settings and `Core.lua` for rendering,
+encoding, and cleanup. Adaptive HDR starts one additional render session for
+the whole batch; the encoder consumes the two TIFFs for each photo in turn.
 
 In service mode:
 
 - `updateExportSettings` saves the user's destination, naming, collision, and
-  catalog choices (`ServiceSettings.lua`) and makes Lightroom render a TIFF
-  staging file to a temporary folder, overwriting freely. Lightroom applies
-  those choices to the file it renders, but they belong to the final `.heic`.
-  - For “Choose folder later”, Lightroom asks for the folder before the
-    plug-in runs and does not pass the answer on, so the staging TIFF is
-    rendered into that folder under an `lrexportheic-staging-` prefix instead.
-- Before anything renders, `OutputPlanner.lua` maps every staging path to its
-  final `.heic` path, asks once about existing files, and skips photos that
-  should not be exported.
+  catalog choices and directs the primary render to Lightroom's temporary
+  folder. A sequence prefix disambiguates staging names; Lightroom still
+  expands the user's naming tokens. “Choose folder later” is resolved by
+  Lightroom before session initialization.
+- Before rendering, the service allocates batch-distinct names and, if needed,
+  prompts once with the existing files. It allocates again under the chosen
+  policy, reserving names even for skipped photos and protecting every source.
 - Each staging TIFF is encoded to its final path and deleted; the HEIC is then
   added to the catalog if requested.
 
 In filter mode, `filterSettings` makes Lightroom render the primary TIFF
-straight into a per-photo working directory, and the encoded HEIF data is
+into a batch working directory, and the encoded HEIF data is
 written to the path Lightroom requested.
 
 Details shared by both modes:
@@ -83,23 +82,33 @@ Simply run `make debug`.
 Install the development lint dependencies and run the checks with:
 
 ```sh
-brew install lua stylua
+brew install lua luacheck stylua
 make fmt
 make lint
 make test-lite
 ```
 
 `make fmt` formats the Lua and Swift sources. `make lint` checks Lua 5.1
-syntax and formatting, Swift formatting, shell syntax, and whitespace.
-`make test-lite` runs `make test-converter` (`swift test`), the Lua tests in
-`scripts/` (which mock the Lightroom SDK so they run under stock Lua), and the
-localization and versioning checks without requiring Lightroom Classic.
+syntax, static analysis (`luacheck`), and formatting (`stylua`), Swift
+formatting, shell syntax, and whitespace.
+`make test-lite` runs `make test-converter` (`swift test`) and the localization
+and versioning checks without requiring Lightroom Classic.
+
+`make tools` builds `build-debug/heic-test-tool` (a link to the binary in
+`tests/TestImageTool/`) with `xcrun swiftc`, without running tests. `make debug`
+also builds it. For layout changes, run `make ui-screenshots` to refresh all 12
+English/Chinese 2× PNGs in `tests/lua/work/screenshots/` with Lightroom open or closed.
+Use `inspect` for metadata and HDR JSON, `analyze` for a human-readable report
+with optional external metadata tools, `compare` for RMSE/PSNR, and `extract`
+for rendered layers. `verify-heic`, `encode-heic`, `diff-watermark`, and
+`generate-fixtures` support reference and fixture workflows. See the
+[CLI examples and output contracts](tests/README.md#image-diagnostics-cli).
 
 On a Mac with Adobe Lightroom Classic installed, additional test targets are
 available (see `tests/README.md`):
 
-- `make test-lrc-lite` (`test-lite` + `test-lua` + `test-bridge`, supports
-  `FILTER=<substr>`): boots Lightroom Classic's Lua runtime and
+- `make test-lrc-lite` (`test-lite` + `test-lua` + `test-bridge` + `test-ui`,
+  supports `FILTER=<substr>`): boots Lightroom Classic's Lua runtime and
   `Export.lrmodule` headlessly (validating CLI flags via
   `ConvertToHeic --dump-options` in `test-lua` and running full HEIF encoding in
   `test-bridge`) without launching the Lightroom GUI.

@@ -19,7 +19,11 @@ LUA_TEST_INPUTS := \
 	$(wildcard tests/lua/*.lua)
 
 define RUN_LUA_HOST_SUITE
-	mkdir -p $(LUA_WORK_DIR)
+	@test -d "$(LRC_APP)" || (echo "Missing LrC at $(LRC_APP)" >&2; exit 1)
+	mkdir -p $(LUA_WORK_DIR) $(LUA_HOST_DIR)/Contents/PlugIns
+	ln -sfn "$(LRC_APP)/Contents/Frameworks" $(LUA_HOST_DIR)/Contents/Frameworks
+	ln -sfn "$(LRC_APP)/Contents/PlugIns/Export.lrmodule" \
+		$(LUA_HOST_DIR)/Contents/PlugIns/Export.lrmodule
 	"$(CURDIR)/$(LUA_HOST_BIN)" "$(CURDIR)/tests/lua/runner.lua" \
 		"$(CURDIR)/build-debug/ExportHEIC.lrdevplugin" \
 		"$(CURDIR)/$(TEST_FIXTURES_DIR)/lua" \
@@ -35,24 +39,22 @@ $(TEST_FIXTURES_STAMP): $(TEST_BIN)
 	$(TEST_BIN) generate-fixtures $(TEST_FIXTURES_DIR)
 	@touch $@
 
-$(LUA_HOST_BIN): tests/lua/host.m tests/lua/Contents/Info.plist
+$(LUA_HOST_BIN): tests/lua/host.m tests/lua/inspector.h tests/lua/Contents/Info.plist
 	@test -d "$(LRC_APP)" || (echo "Missing LrC at $(LRC_APP)" >&2; exit 1)
 	mkdir -p $(@D) $(LUA_HOST_DIR)/Contents/PlugIns
 	ln -sfn "$(LRC_APP)/Contents/Frameworks" $(LUA_HOST_DIR)/Contents/Frameworks
 	ln -sfn "$(LRC_APP)/Contents/PlugIns/Export.lrmodule" \
 		$(LUA_HOST_DIR)/Contents/PlugIns/Export.lrmodule
-	clang -Wall -Wextra -O2 -g -fobjc-arc $< -framework Foundation \
-		-F"$(LRC_APP)/Contents/Frameworks" -framework AgKernel \
-		-framework AgSubstrate -framework AgUI -framework LightroomSDK -o $@
+	clang -Wall -Wextra -O2 -g -fobjc-arc $< -framework AppKit \
+		-framework Foundation -F"$(LRC_APP)/Contents/Frameworks" \
+		-framework AgKernel -framework AgSubstrate -framework AgUI \
+		-framework LightroomSDK -o $@
 
 $(STAMPS_DIR)/test-converter.passed: $(CONVERTER_TEST_INPUTS)
 	swift test
 	@mkdir -p $(@D) && touch $@
 
 $(STAMPS_DIR)/test-scripts.passed: $(SCRIPTS_TEST_INPUTS)
-	lua scripts/render_settings_test.lua
-	lua scripts/service_test.lua
-	lua scripts/working_space_test.lua
 	scripts/localization_test.sh
 	scripts/update_version_test.sh
 	@mkdir -p $(@D) && touch $@
@@ -63,6 +65,23 @@ $(STAMPS_DIR)/test-lua.passed: build-debug/ExportHEIC.lrdevplugin $(LUA_HOST_BIN
 
 $(STAMPS_DIR)/test-bridge.passed: build-debug/ExportHEIC.lrdevplugin $(LUA_HOST_BIN) $(TEST_BIN) $(TEST_FIXTURES_STAMP) $(LUA_TEST_INPUTS)
 	$(call RUN_LUA_HOST_SUITE,bridge)
+	@mkdir -p $(@D) && touch $@
+
+define RUN_OFFSCREEN_UI_SUITE
+	@test -d "$(LRC_APP)" || (echo "Missing LrC at $(LRC_APP)" >&2; exit 1)
+	mkdir -p $(LUA_WORK_DIR) $(LUA_HOST_DIR)/Contents/PlugIns
+	ln -sfn "$(LRC_APP)/Contents/Frameworks" $(LUA_HOST_DIR)/Contents/Frameworks
+	ln -sfn "$(LRC_APP)/Contents/PlugIns/Export.lrmodule" \
+		$(LUA_HOST_DIR)/Contents/PlugIns/Export.lrmodule
+	for lang in en zh_cn; do \
+		"$(CURDIR)/$(LUA_HOST_BIN)" "$(CURDIR)/tests/lua/offscreen.lua" \
+			"$(CURDIR)/LRPlugin" "" "" "$(CURDIR)/$(LUA_WORK_DIR)" \
+			"$(LRC_APP)" "$$lang" "" || exit 1; \
+	done
+endef
+
+$(STAMPS_DIR)/test-ui.passed: $(LUA_HOST_BIN) $(LUA_TEST_INPUTS)
+	$(RUN_OFFSCREEN_UI_SUITE)
 	@mkdir -p $(@D) && touch $@
 
 define RUN_E2E_SUITE
@@ -97,7 +116,14 @@ test-e2e: build-debug/ExportHEIC.lrdevplugin $(TEST_BIN) $(TEST_FIXTURES_STAMP)
 	$(RUN_E2E_SUITE)
 endif
 
-test-lrc-lite: test-lite test-lua test-bridge
+test-ui: $(STAMPS_DIR)/test-ui.passed
+
+.PHONY: ui-screenshots
+ui-screenshots: $(LUA_HOST_BIN)
+	$(RUN_OFFSCREEN_UI_SUITE)
+	@echo "Screenshots written to $(LUA_WORK_DIR)/screenshots/"
+
+test-lrc-lite: test-lite test-lua test-bridge test-ui
 
 test-all: test-lrc-lite test-e2e
 
@@ -110,5 +136,5 @@ clean-tests: clean-test-stamps
 		$(LUA_HOST_DIR)/Contents/Frameworks \
 		$(LUA_HOST_DIR)/Contents/PlugIns
 
-.PHONY: test-converter test-lite test-e2e test-lrc-lite test-all \
+.PHONY: test-converter test-lite test-ui test-e2e test-lrc-lite test-all \
 	clean-test-stamps clean-tests

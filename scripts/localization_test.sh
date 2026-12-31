@@ -10,7 +10,7 @@ source_keys=$(mktemp)
 translation_keys=$(mktemp)
 trap 'rm -f "$source_keys" "$translation_keys"' EXIT
 
-iconv -f UTF-8 -t UTF-8 "$dictionary" >/dev/null
+python3 -c 'import pathlib, sys; pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")' "$dictionary"
 
 invalid_lines=$(
   grep -Env \

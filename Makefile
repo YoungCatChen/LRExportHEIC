@@ -129,6 +129,7 @@ SHELL_FILES := $(call source_files,'*.sh')
 lint:
 	stylua --check --verify $(LUA_FILES)
 	luac -p $(LUA_FILES)
+	luacheck $(LUA_FILES)
 	swift format lint --strict $(SWIFT_FILES)
 	@for f in $(SHELL_FILES); do bash -n "$$f" || exit 1; done
 	git diff --check

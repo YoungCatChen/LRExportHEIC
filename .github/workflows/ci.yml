@@ -27,7 +27,7 @@ jobs:
           filter: tree:0
 
       - name: Install lint dependencies
-        run: brew install lua stylua
+        run: brew install lua luacheck stylua
 
       - name: Run linters
         run: make lint

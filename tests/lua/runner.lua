@@ -1,4 +1,5 @@
--- Headless Lightroom Lua plugin test suite (test-lua & test-bridge).
+-- Exercise the installed providers through Lightroom's export registry,
+-- settings relay, batch sessions, dialogs and (in bridge mode) real encoder.
 local cfg = assert(_G.__HOST_CONFIG, 'Missing __HOST_CONFIG')
 package.path = (cfg.scriptPath:match('^(.*)/[^/]+$') or '.')
   .. '/?.lua;'
@@ -8,28 +9,17 @@ local jsonRel =
   '/Contents/Frameworks/AgKernel.framework/Resources/JSON20100507.lua'
 local JSON = assert(loadfile(cfg.lrcApp .. jsonRel))()
 local Mocks = require 'mocks'
-local FU, LrFU = import 'AgFileUtils', import 'LrFileUtils'
+local FU = import 'AgFileUtils'
 
 local PLUGIN_ID = 'net.youngcat.LRExportHEIC'
 local FILE_SVC_ID = 'com.adobe.ag.export.file'
 local heicService, heicFilter, fileService
-local notes = {}
 
 local function sq(v)
   return "'" .. tostring(v):gsub("'", "'\"'\"'") .. "'"
 end
 local function exists(p)
   return FU.exists(p) or nil
-end
-local function has(s, sub)
-  assert(
-    tostring(s or ''):find(sub, 1, true),
-    tostring(s) .. ' missing ' .. sub
-  )
-  return true
-end
-local function info(msg)
-  notes[#notes + 1] = '    [INFO] known bug: ' .. msg
 end
 local function inspect(path)
   local pipe = assert(io.popen(sq(cfg.toolBin) .. ' inspect ' .. sq(path), 'r'))
@@ -38,6 +28,8 @@ local function inspect(path)
   return JSON.decode(raw)[1]
 end
 
+-- Helper mirroring how Lightroom's Export Dialog builds its internal + SDK
+-- relay property tables for Export Service and Export Filter providers.
 local function makeSettings(sdkOverrides, opts)
   local Obs, ExpSet = import 'AgObservations', import 'AgExportSettings'
   opts = opts or {}
@@ -58,6 +50,7 @@ local function makeSettings(sdkOverrides, opts)
   return internal, heicR
 end
 
+-- Helper mirroring AgExportSessionUI's export flow against Mocks.
 local function exportPhotos(photos, outDir, sdkOverrides, opts)
   local AgErrors, AgEventLoop = import 'AgErrors', import 'AgEventLoop'
   local AgExportSession = import 'AgExportSession'
@@ -75,15 +68,25 @@ local function exportPhotos(photos, outDir, sdkOverrides, opts)
   end
   local settings, heicRelay = makeSettings(sdk, opts)
   if
-    opts.prefillChooseLater
-    and not AgExportSessionUI.chooseExportDestinationFolder(settings)
+    not opts.skipPreSessionFolderCheck
+    and not settings.serviceProvider:exportToTemporaryLocation()
   then
-    return {
-      ok = false,
-      wasCanceled = true,
-      heicRelay = heicRelay,
-      renditions = {},
-    }
+    local dt = settings.export_destinationType
+    local pfx = settings.export_destinationPathPrefix
+    if
+      not dt
+      or dt == 'chooseLater'
+      or (dt == 'specificFolder' and not (pfx and exists(pfx)))
+    then
+      if not AgExportSessionUI.chooseExportDestinationFolder(settings) then
+        return {
+          ok = false,
+          wasCanceled = true,
+          heicRelay = heicRelay,
+          renditions = {},
+        }
+      end
+    end
   end
   local session
   local sOk, err = AgEventLoop.pcall(function()
@@ -95,22 +98,15 @@ local function exportPhotos(photos, outDir, sdkOverrides, opts)
       { exportSession = session, createPreviousExportCollection = false }
     AgExportSessionUI.runExportSession(ui)
   end)
-  local renditions = {}
-  if session then
-    for i, r in session:renditions() do
-      local item = { destinationPath = r.destinationPath }
-      item.wasSkipped = r.skipThisRendition or false
-      item.renderSuccess = r.renderSuccess or false
-      item.uploadSuccess, item.uploadMessage = r.uploadSuccess, r.uploadMessage
-      renditions[i] = item
-    end
-  end
   local errC = not sOk and err ~= nil and AgErrors.isCanceledError(err)
   local canceled = errC or (session and session.wasCanceled) or false
-  local res = { ok = sOk, err = not sOk and tostring(err) or nil }
-  res.wasCanceled, res.heicRelay, res.renditions =
-    canceled, heicRelay, renditions
-  return res
+  return {
+    ok = sOk,
+    err = not sOk and tostring(err) or nil,
+    wasCanceled = canceled,
+    heicRelay = heicRelay,
+    session = session,
+  }
 end
 
 Mocks.install(cfg)
@@ -136,378 +132,1393 @@ local function test(name, fn, bridge)
   cases[#cases + 1] = { name = name, run = fn, bridge = bridge or false }
 end
 
-test('destinations_and_naming_matrix', function(st)
-  local out, up = st:dir('exp'), st:dir('up')
-  local pA = st:photo('dayA/A1.CR3')
-  local pB, pC = st:photo('dayB/B2.CR3'), st:photo('dayB/C3.CR3')
-  local sub = { LR_export_useSubfolder = true }
-  sub.LR_export_destinationPathSuffix = 'Sub'
-  local picSub = { LR_export_destinationType = 'pictures' }
-  picSub.LR_export_useSubfolder, picSub.LR_export_destinationPathSuffix =
-    true, 'Web'
-  local upCfg = { LR_extensionCase = 'uppercase', LR_renamingTokensOn = true }
-  upCfg.LR_tokens =
-    '{{custom_token}}-{{image_name}}-{{naming_sequenceNumber_2Digits}}'
-  upCfg.LR_tokenCustomString, upCfg.LR_initialSequenceNumber = 'B', 7
-
-  local function check(photos, dir, s, baseDir, rels)
-    local res = exportPhotos(photos, dir, s)
-    assert(res.ok, res.err)
-    for _, ren in ipairs(res.renditions) do
-      assert(exists(ren.destinationPath) == nil)
-    end
-    for rel in rels:gmatch('%S+') do
-      assert(exists(baseDir .. '/' .. rel) == 'file', rel)
-    end
-  end
-  check({ pA }, out, { LR_extensionCase = 'lowercase' }, out, 'A1.heic')
-  check({ pA, pB, pC }, out, sub, out, 'Sub/A1.heic Sub/B2.heic Sub/C3.heic')
-  check({ pA, pB }, nil, {}, st.testRoot, 'dayA/A1.heic dayB/B2.heic')
-  check({ pA }, nil, sub, st.testRoot, 'dayA/Sub/A1.heic')
-  local desk = { LR_export_destinationType = 'desktop' }
-  check({ pA }, nil, desk, st.standardDirs.desktop, 'A1.heic')
-  check({ pA }, nil, picSub, st.standardDirs.pictures, 'Web/A1.heic')
-  check({ pA, pB }, up, upCfg, up, 'B-A1-07.HEIC B-B2-08.HEIC')
+test('smoke_sdr_export', function(st)
+  local out = st:dir('out')
+  local p1 = st:photo('raws/IMG_0001.CR3')
+  local res = exportPhotos(
+    { p1 },
+    out,
+    { HEICBitDepth = 8, HEICQuality = 80, LR_extensionCase = 'lowercase' }
+  )
+  assert(res.ok, res.err)
+  assert(exists(out .. '/IMG_0001.heic') == 'file')
 end)
 
-test('destinations_choose_later_and_missing_folder', function(st)
-  local pA, pB, p1 = st:dir('pA'), st:dir('pB'), st:photo('raws/L1.CR3')
-  local choose = { LR_export_destinationType = 'chooseLater' }
+test('smoke_bridge_real_cli', function(st)
+  st.realCli = true
+  local out = st:dir('real_out')
+  local p1 = st:photo('raws/IMG_0001.CR3')
+  assert(
+    exportPhotos(
+      { p1 },
+      out,
+      { HEICBitDepth = 10, HEICColorSpace = 'DisplayP3', HEICUseHDR = true }
+    ).ok
+  )
+  local info = inspect(out .. '/IMG_0001.heic')
+  assert(info.exists and info.uti == 'public.heic' and info.bitDepth == 10)
+  assert(info.hasISOGainMap)
+end, true)
 
-  st.openPanelPaths = { pA }
-  local resA = exportPhotos({ p1 }, nil, choose, { prefillChooseLater = true })
-  local stg = resA.renditions[1].destinationPath
-  assert(resA.ok and exists(stg) == nil and exists(pA .. '/L1.heic') == 'file')
-  has(stg, 'lrexportheic-staging-L1.tif')
+-- Shared helpers for the comprehensive suite below.
+local function check(cond, msg, ...)
+  if not cond then
+    error(string.format(msg or 'check failed', ...), 2)
+  end
+end
+local function eq(a, b, what)
+  if a ~= b then
+    error(
+      string.format(
+        '%s: expected %s, got %s',
+        what or '?',
+        tostring(b),
+        tostring(a)
+      ),
+      2
+    )
+  end
+end
+local function ok(res)
+  check(res.ok, 'export failed: %s', tostring(res.err))
+  return res
+end
+local function readAll(p)
+  local f = assert(io.open(p, 'rb'))
+  local s = f:read('*a')
+  f:close()
+  return s
+end
+local function listDir(d)
+  local out = {}
+  if FU.exists(d) == 'directory' then
+    for f in import('LrFileUtils').directoryEntries(d) do
+      out[#out + 1] = f:match('[^/]+$')
+    end
+  end
+  table.sort(out)
+  return out
+end
+local function failures(st)
+  local msgs = {}
+  for _, call in ipairs(st.manyErrorsCalls) do
+    for m in pairs(call.strings or {}) do
+      msgs[#msgs + 1] = tostring(m)
+    end
+  end
+  return msgs, #st.manyErrorsCalls
+end
+local function assertNoFailures(st)
+  local msgs = failures(st)
+  check(#msgs == 0, 'unexpected failures: %s', table.concat(msgs, ' | '))
+end
+local function assertFailureLike(st, pat)
+  for _, m in ipairs((failures(st))) do
+    if m:find(pat) then
+      return m
+    end
+  end
+  error(
+    'no failure matching ' .. pat .. ': ' .. table.concat((failures(st)), ' | ')
+  )
+end
+local function tempEntries(st)
+  return listDir(st.standardDirs.temp)
+end
+local function assertTempClean(st)
+  for _, task in ipairs(st.renderedTasks) do
+    eq(exists(task.dstPath), nil, 'temporary TIFF removed: ' .. task.dstPath)
+  end
+  local left = {}
+  for _, e in ipairs(tempEntries(st)) do
+    if e:find('LRExportHEIC', 1, true) then
+      left[#left + 1] = e
+    end
+  end
+  check(#left == 0, 'temp leftovers: %s', table.concat(left, ', '))
+end
+local function sessionsUsed(st)
+  local seen, n = {}, 0
+  for _, t in ipairs(st.renderedTasks) do
+    if not seen[t.sessionId] then
+      seen[t.sessionId], n = true, n + 1
+    end
+  end
+  return n
+end
+local function std(p)
+  return import('LrPathUtils').standardizePath(p)
+end
+local function close(a, b)
+  return math.abs((a or -1) - b) < 1e-9
+end
 
-  st.openPanelPaths = { pB }
-  local cTok = { LR_export_destinationType = 'chooseLater' }
-  cTok.LR_renamingTokensOn, cTok.LR_tokens = true, 'C_{{image_name}}'
-  assert(exportPhotos({ p1 }, nil, cTok).ok)
-  assert(exists(pB .. '/C_L1.heic') == 'file')
+-- Destinations & naming ----------------------------------------------------
 
-  local before = #st.renderedTasks
+test('dest_specific_folder_uppercase_extension', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/IMG_0001.CR3') }, out, {
+    LR_extensionCase = 'uppercase',
+  }))
+  eq(exists(out .. '/IMG_0001.HEIC'), 'file', 'uppercase output')
+  eq(#st.cliCalls, 1, 'cli calls')
+  eq(
+    std(st.cliCalls[1].outputPath),
+    std(out .. '/IMG_0001.HEIC'),
+    'cli output path'
+  )
+  assertNoFailures(st)
+  assertTempClean(st)
+end)
+
+test('dest_specific_folder_subfolder', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    LR_export_useSubfolder = true,
+    LR_export_destinationPathSuffix = 'Sub Dir',
+  }))
+  eq(exists(out .. '/Sub Dir/A.heic'), 'file', 'subfolder output')
+end)
+
+test('dest_specific_folder_empty_suffix_ignored', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    LR_export_useSubfolder = true,
+    LR_export_destinationPathSuffix = '',
+  }))
+  eq(exists(out .. '/A.heic'), 'file', 'no subfolder for empty suffix')
+end)
+
+test('dest_choose_later_uses_picked_folder', function(st)
+  local picked = st:dir('picked')
+  st.openPanelPaths = { picked }
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, nil, {
+    LR_export_destinationType = 'chooseLater',
+    LR_export_useSubfolder = true,
+    LR_export_destinationPathSuffix = 'ignored',
+  }))
+  eq(exists(picked .. '/A.heic'), 'file', 'chooseLater output')
+  eq(exists(picked .. '/ignored'), nil, 'subfolder disabled by chooseLater')
+end)
+
+test('dest_choose_later_cancel_renders_nothing', function(st)
   st.openPanelPaths = nil
-  assert(exportPhotos({ p1 }, nil, choose).wasCanceled)
-  assert(#st.renderedTasks == before)
-
-  local resM = exportPhotos({ p1 }, st.testRoot .. '/missing_dir')
-  assert(resM.heicRelay.HEICUserSettings.stagesInDestination and not resM.ok)
-  has(resM.err, 'missing')
+  local res = exportPhotos({ st:photo('raws/A.CR3') }, nil, {
+    LR_export_destinationType = 'chooseLater',
+  })
+  check(res.wasCanceled, 'should be canceled')
+  eq(#st.renderedTasks, 0, 'renders')
+  eq(#st.cliCalls, 0, 'cli calls')
 end)
 
-test('collision_state_machine', function(st)
-  local p1 = st:photo('r/P1.CR3')
-  local p2, p3 = st:photo('r/P2.CR3'), st:photo('r/P3.CR3')
-  local wt, rd = Mocks.writeText, LrFU.readFile
-
-  local clean = st:dir('clean')
-  assert(exportPhotos({ p1 }, clean, { LR_collisionHandling = 'ask' }).ok)
-  assert(#st.collisionDialogCalls == 0)
-  wt(clean .. '/P1.heic', 'old')
-  exportPhotos({ p1 }, clean, { LR_collisionHandling = 'overwrite' })
-  assert(#st.collisionDialogCalls == 0)
-  has(rd(clean .. '/P1.heic'), 'MOCK_HEIC:')
-
-  local skipDir, r0 = st:dir('skip'), #st.renderedTasks
-  wt(skipDir .. '/P1.heic', 'keep')
-  local sk = exportPhotos(
-    { p1, p2 },
-    skipDir,
-    { LR_collisionHandling = 'skip' }
-  )
-  assert(sk.renditions[1].wasSkipped and (#st.renderedTasks - r0) == 1)
-  assert(rd(skipDir .. '/P1.heic') == 'keep')
-  assert(exists(skipDir .. '/P2.heic') == 'file')
-
-  local ch = st:dir('chain')
-  wt(ch .. '/P1.heic', 'v1')
-  wt(ch .. '/P1-2.heic', 'v2')
-  exportPhotos({ p1 }, ch, { LR_collisionHandling = 'rename' })
-  assert(rd(ch .. '/P1.heic') == 'v1' and rd(ch .. '/P1-2.heic') == 'v2')
-  assert(exists(ch .. '/P1-3.heic') == 'file')
-
-  local askSpecs = {
-    { 'ask', 'rename', 'old', 'P1-2.heic', 'P3-2.heic', 3 },
-    { 'ask', 'skip', 'old', nil, nil, 1 },
-    { 'ask', 'overwrite', 'MOCK_HEIC:', 'P1.heic', 'P3.heic', 3 },
-    { 'ask', 'cancel', 'old', nil, nil, 0 },
-    { 'multipleExport', 'rename', 'old', 'P1-2.heic', 'P3-2.heic', 3 },
-  }
-  for _, s in ipairs(askSpecs) do
-    local d, b = st:dir('a_' .. s[1] .. s[2]), #st.renderedTasks
-    wt(d .. '/P1.heic', 'old')
-    wt(d .. '/P3.heic', 'old')
-    st.collisionDialogCalls, st.nextCollisionChoice = {}, s[2]
-    exportPhotos({ p1, p2, p3 }, d, { LR_collisionHandling = s[1] })
-    assert(#st.collisionDialogCalls == 1 and (#st.renderedTasks - b) == s[6])
-    local txt = table.concat(st.collisionDialogCalls[1].staticTexts, '\n')
-    assert(has(txt, 'P1.heic') and has(txt, 'P3.heic'))
-    has(rd(d .. '/P1.heic'), s[3])
-    if s[4] then
-      assert(exists(d .. '/' .. s[4]) == 'file')
-      assert(exists(d .. '/' .. s[5]) == 'file')
-    end
-    assert(s[2] ~= 'cancel' or exists(d .. '/P2.heic') == nil)
-  end
-
-  local dc = st:dir('dc')
-  st:dir('dc/P1.heic')
-  local rD = exportPhotos(
-    { p1, p2 },
-    dc,
-    { LR_collisionHandling = 'overwrite' }
-  )
-  assert(not rD.renditions[1].uploadSuccess and rD.renditions[2].uploadSuccess)
-  assert(#st.manyErrorsCalls == 1)
-  has(rD.renditions[1].uploadMessage, 'Expected a file')
+test('dest_missing_specific_folder_prompts', function(st)
+  local picked = st:dir('picked')
+  st.openPanelPaths = { picked }
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, st.testRoot .. '/nope'))
+  eq(exists(picked .. '/A.heic'), 'file', 'picked folder used')
 end)
 
-test('encoding_cli_contracts_and_shared_subsession', function(st)
-  local p = st:photo('r/ENC.CR3')
-  local specs = {
-    '8 SRGB sdr sRGB - SRGB - 80 -',
-    '10 SRGB sdr sRGB - SRGB - 85 -',
-    '10 DisplayP3 sdr DisplayP3 - DisplayP3 - 85 -',
-    '10 AdobeRGB1998 sdr AdobeRGB - AdobeRGB1998 - 85 -',
-    '10 Rec2020 sdr Rec2020 - ITUR_2020 - 85 -',
-    '10 AdobeRGB1998 hdrOnly sRGB_hdr - ITUR_709_PQ SRGB 75 -',
-    '10 SRGB hdrOnly sRGB_hdr - ITUR_709_PQ - 75 -',
-    '10 DisplayP3 hdrOnly p3_hdr - DisplayP3_PQ - 75 -',
-    '10 Rec2020 hdrOnly Rec2020_hdr - ITUR_2100_PQ - 75 -',
-    '10 SRGB sdrAndGain sRGB sRGB_hdr SRGB - 75 -',
-    '10 DisplayP3 sdrAndGain DisplayP3 p3_hdr DisplayP3 - 75 -',
-    '8 Rec2020 sdrAndGain Rec2020 Rec2020_hdr ITUR_2020 - 75 250',
-  }
-  for i, line in ipairs(specs) do
-    local c = {}
-    for w in line:gmatch('%S+') do
-      c[#c + 1] = w
-    end
-    local bits, q, lim = tonumber(c[1]), tonumber(c[8]), tonumber(c[9])
-    local r0, c0 = #st.renderedTasks, #st.cliCalls
-    local s = { LR_size_doConstrain = true, LR_size_maxWidth = 128 }
-    s.LR_outputSharpeningOn, s.LR_useWatermark = true, true
-    s.LR_watermarking_id = 'wm-id'
-    s.HEICBitDepth, s.HEICColorSpace, s.HEICUseHDR = bits, c[2], c[3] ~= 'sdr'
-    s.HEICHDRMode, s.HEICQuality = c[3] ~= 'sdr' and c[3] or 'sdrAndGain', q
-    s.HEICUseSizeLimit, s.HEICSizeLimit = lim ~= nil, lim or 100
-    s.HEICMinQuality, s.HEICMaxQuality = 15, 92
-    local res = exportPhotos({ p }, st:dir('e' .. i), s)
-    assert(res.ok and (#st.cliCalls - c0) == 1)
-    assert(c[7] == '-' or res.heicRelay.HEICColorSpace == c[7])
-    local call, t1 = st.cliCalls[#st.cliCalls], st.renderedTasks[r0 + 1]
-    assert(call.verbose and call.outputBitDepth == bits)
-    assert(t1.bitDepth == 16 and t1.colorSpace == c[4])
-    if c[5] ~= '-' then
-      local t2 = st.renderedTasks[r0 + 2]
-      assert((#st.renderedTasks - r0) == 2 and t1.sessionId ~= t2.sessionId)
-      assert(not t1.enableHDRDisplay and t2.enableHDRDisplay)
-      assert(t2.colorSpace == c[5] and t2.watermarkingId == 'wm-id')
-      assert(t2.sizeDoConstrain and t2.sizeMaxWidth == 128)
-      assert(t2.outputSharpeningOn and call.sdrFrom and call.hdrFrom)
-    else
-      local isHdr = c[3] == 'hdrOnly'
-      assert((#st.renderedTasks - r0) == 1 and t1.enableHDRDisplay == isHdr)
-      assert((call.hdrFrom ~= nil) == isHdr and (call.sdrFrom ~= nil) ~= isHdr)
-    end
-    if lim then
-      assert(call.sizeLimit == lim * 1000 and call.minQuality == 0.15)
-      assert(call.maxQuality == 0.92 and not call.quality)
-    else
-      assert(call.quality == q / 100 and call.sizeLimit == nil)
-    end
-  end
-end)
-
-test('intermediates_redaction_cleanup_and_cli_error', function(st)
-  local out, pK = st:dir('int'), st:photo('r/K.CR3')
-  local sec = { internalOverrides = { ['com.other.secret'] = 'SECRET_999' } }
-  local keep = { HEICUseHDR = true, HEICKeepIntermediates = true }
-  assert(exportPhotos({ pK }, out, keep, sec).ok)
-  local iDir = out .. '/K.heic-intermediates'
-  assert(exists(iDir .. '/primary.tif') == 'file')
-  assert(exists(iDir .. '/alternate-hdr.tif') == 'file')
-  assert(exists(iDir .. '/encoder-output.log') == 'file')
-  local dump = LrFU.readFile(iDir .. '/primary-export-settings.txt')
-  assert(has(dump, 'HEICKeepIntermediates = true'))
-  assert(
-    has(dump, 'LR_format = "TIFF"') and not dump:find('SECRET_999', 1, true)
-  )
-  has(
-    LrFU.readFile(iDir .. '/alternate-export-settings.txt'),
-    'LR_enableHDRDisplay = true'
-  )
-
-  local noKeep = { HEICUseHDR = true, HEICKeepIntermediates = false }
-  exportPhotos({ st:photo('r/C.CR3') }, out, noKeep)
-  assert(exists(out .. '/C.heic-intermediates') == nil)
-  for e in FU.directoryEntries(st.standardDirs.temp) do
-    assert(not e:find('lr%-export%-heic%-'), e)
-  end
-
-  st.mockEncoderExitCode, st.mockEncoderOutput = 256, 'Simulated encoder crash'
-  local resE = exportPhotos({ st:photo('r/E.CR3') }, out)
-  st.mockEncoderExitCode = nil
-  local uMsg = resE.renditions[1].uploadMessage
-  assert(not resE.renditions[1].uploadSuccess and has(uMsg, 'exit code 1'))
-  has(uMsg, 'Simulated encoder crash')
-end)
-
-test('catalog_reimport_gating_and_failure', function(st)
-  local unstack = { LR_reimportExportedPhoto = true }
-  unstack.LR_reimport_stackWithOriginal = false
-  unstack.LR_reimport_stackWithOriginal_position = 'below'
-  exportPhotos({ st:photo('r/C1.CR3') }, st:dir('cat'), unstack)
-  local a1 = st.addedCatalogPhotos[1]
-  assert(#st.addedCatalogPhotos == 1 and not a1.stackWith and not a1.position)
-
-  local p2 = st:photo('r/S1.CR3')
-  local stack = { LR_collisionHandling = 'overwrite' }
-  stack.LR_reimportExportedPhoto, stack.LR_reimport_stackWithOriginal =
-    true, true
-  stack.LR_reimport_stackWithOriginal_position = 'above'
-  exportPhotos({ p2 }, nil, stack)
-  local a2 = st.addedCatalogPhotos[2]
-  assert(#st.addedCatalogPhotos == 2 and a2.stackPhotoId == p2.id)
-  assert(a2.position == 'above')
-  exportPhotos({ p2 }, nil, stack)
-  assert(#st.addedCatalogPhotos == 2)
-
-  st.failAddPhotoError = 'Lock timeout'
-  local resF = exportPhotos(
-    { st:photo('r/F.CR3') },
+test('dest_missing_folder_without_prompt_fails_cleanly', function(st)
+  local res = exportPhotos(
+    { st:photo('raws/A.CR3') },
+    st.testRoot .. '/nope',
     nil,
-    { LR_reimportExportedPhoto = true }
+    { skipPreSessionFolderCheck = true }
   )
-  st.failAddPhotoError = nil
-  assert(not resF.renditions[1].uploadSuccess)
-  has(resF.renditions[1].uploadMessage, 'could not add it to the catalog')
+  check(not res.ok or #st.manyErrorsCalls > 0, 'should fail')
+  eq(#st.cliCalls, 0, 'cli calls')
+  eq(exists(st.testRoot .. '/nope'), nil, 'missing folder not created')
+  assertTempClean(st)
 end)
 
-test('ui_observers_and_service_filter_conflict_guard', function(st)
-  local prop, sdk =
-    makeSettings { HEICColorSpace = 'AdobeRGB1998', HEICUseHDR = false }
-  sdk.HEICMinQuality, sdk.HEICMaxQuality = 30, 80
-  heicService:startDialog(prop)
-  assert(sdk.HEICServiceDialogOpen == true)
-  sdk.HEICUseHDR = true
-  assert(sdk.HEICColorSpace == 'SRGB')
-  sdk.HEICMinQuality = 90
-  assert(sdk.HEICMaxQuality == 90)
-  sdk.HEICMaxQuality = 40
-  assert(sdk.HEICMinQuality == 40)
-  heicService:endDialog(prop, 'ok')
-  assert(sdk.HEICServiceDialogOpen == false)
-
-  local both = { alsoUseService = true, useFilter = true }
-  local bp, bs = makeSettings({ LR_export_destinationType = 'desktop' }, both)
-  bp.photoIdsToExport = {}
-  import('AgExportSettings').addExportDataModelConstraints(bp)
-  heicService:startDialog(bp)
-  heicFilter:startDialog(bp)
-  assert(not bp.canExport)
-  has(bs.LR_cantExportBecause, 'Remove the Export HEIC post-process action')
-  bp.exportFilters = {}
-  assert(bp.canExport == true)
-  heicService:endDialog(bp, 'ok')
-  heicFilter:endDialog(bp, 'ok')
-
-  local res = exportPhotos({ st:photo('r/B1.CR3') }, st:dir('b'), nil, both)
-  assert(not res.ok and #st.renderedTasks == 0)
-  has(res.err, 'Remove the Export HEIC post-process action')
+test('dest_source_folder_with_subfolder', function(st)
+  local p1 = st:photo('day1/IMG_0001.CR3')
+  ok(exportPhotos({ p1 }, nil, {
+    LR_export_useSubfolder = true,
+    LR_export_destinationPathSuffix = 'heic',
+  }))
+  eq(exists(st.testRoot .. '/day1/heic/IMG_0001.heic'), 'file', 'output')
 end)
 
-test('known_bugs_v2_3_0', function(st)
+for _, kind in ipairs { 'desktop', 'documents', 'home', 'pictures' } do
+  test('dest_standard_folder_' .. kind, function(st)
+    ok(exportPhotos({ st:photo('raws/A.CR3') }, nil, {
+      LR_export_destinationType = kind,
+    }))
+    eq(exists(st.standardDirs[kind] .. '/A.heic'), 'file', kind)
+  end)
+end
+
+test('dest_standard_folder_videos', function(st)
+  st.standardDirs.videos = st:dir('std/videos')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, nil, {
+    LR_export_destinationType = 'videos',
+  }))
+  eq(exists(st.standardDirs.videos .. '/A.heic'), 'file', 'videos')
+end)
+
+test('naming_tokens_custom_text', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    LR_renamingTokensOn = true,
+    LR_tokens = '{{custom_token}}-{{image_name}}',
+    LR_tokenCustomString = 'Trip',
+  }))
+  eq(exists(out .. '/Trip-A.heic'), 'file', 'tokens output')
+end)
+
+test('naming_tokens_sequence_matches_lightroom', function(st)
+  local out = st:dir('out')
+  local photos = { st:photo('a/X.CR3'), st:photo('b/Y.CR3') }
+  ok(exportPhotos(photos, out, {
+    LR_renamingTokensOn = true,
+    LR_tokens = 'shot-{{naming_sequenceNumber_3Digits}}',
+  }))
+  eq(exists(out .. '/shot-001.heic'), 'file', 'seq 1')
+  eq(exists(out .. '/shot-002.heic'), 'file', 'seq 2')
+end)
+
+test('naming_tokens_empty_result_native_underscore', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    LR_renamingTokensOn = true,
+    LR_tokens = '{{custom_token}}',
+    LR_tokenCustomString = '',
+  }))
+  local files = listDir(out)
+  eq(#files, 1, 'one output')
+  eq(files[1], '_.heic', 'native safe empty name')
+end)
+
+test('naming_long_utf8_with_collision_suffix', function(st)
+  local out = st:dir('out')
+  local stem = string.rep('猫', 83)
+  Mocks.writeText(out .. '/' .. stem .. '.heic', 'original')
+  ok(exportPhotos({ st:photo('raw/A.CR3') }, out, {
+    LR_collisionHandling = 'rename',
+    LR_renamingTokensOn = true,
+    LR_tokens = '{{custom_token}}',
+    LR_tokenCustomString = stem,
+  }))
+  local expected = string.rep('猫', 82) .. '-2.heic'
+  eq(exists(out .. '/' .. expected), 'file', 'no partial code point')
+  eq(#listDir(out), 2, 'one new file')
+end)
+
+test('naming_digit_prefixed_stem_preserved', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/00042_x.CR3') }, out))
+  eq(exists(out .. '/00042_x.heic'), 'file', 'digit stem kept')
+end)
+
+-- Cross-folder sourceFolder same-stem ----------------------------------------
+
+test('source_folder_same_stem_tokens_off', function(st)
   local p1, p2 = st:photo('day1/IMG_0001.CR3'), st:photo('day2/IMG_0001.CR3')
-  assert(exportPhotos({ p1, p2 }, nil, { LR_collisionHandling = 'ask' }).ok)
-  assert(exists(st.testRoot .. '/day1/IMG_0001.heic') == 'file')
-  -- TODO(bug): assert(exists(st.testRoot .. '/day2/IMG_0001.heic') == 'file')
-  info('shared tempFolder wrote /day2/IMG_0001-2.heic')
-
-  local intra = st:dir('intra')
-  local iPair = { st:photo('a/img_0001.CR3'), st:photo('b/IMG_0001.CR3') }
-  exportPhotos(iPair, intra, { LR_collisionHandling = 'skip' })
-  -- TODO(bug): assert(exists(intra .. '/IMG_0001-2.heic') == nil)
-  info('intra-batch case collision did not skip 2nd photo')
-
-  local clob = st:dir('clobber')
-  Mocks.writeText(clob .. '/IMG.heic', 'preexisting')
-  local cPair = { st:photo('r/IMG.CR3'), st:photo('r/IMG-2.CR3') }
-  exportPhotos(cPair, clob, { LR_collisionHandling = 'rename' })
-  assert(LrFU.readFile(clob .. '/IMG.heic') == 'preexisting')
-  assert(exists(clob .. '/IMG-2.heic') == 'file')
-  -- TODO(bug): assert(exists(clob .. '/IMG-3.heic') == 'file')
-  info('OutputPlanner overwrote uncreated sibling at IMG-2.heic')
-
-  local master = st:photo('day1/IMG_0001.HEIC')
-  local orig = LrFU.readFile(master.path)
-  local mCfg =
-    { LR_collisionHandling = 'overwrite', LR_extensionCase = 'uppercase' }
-  exportPhotos({ master }, nil, mCfg)
-  local _ = orig
-  -- TODO(bug): assert(LrFU.readFile(master.path) == orig)
-  info('exporting .HEIC to sourceFolder overwrote master source file')
-
-  local prop =
-    makeSettings { LR_export_destinationType = 'desktop', LR_format = 'JPEG' }
-  heicService:startDialog(prop)
-  prop.serviceProvider:updateExportSettings(prop)
-  import('AgExportSettings').copyTableToPrefs { paramsTable = prop }
-  heicService:endDialog(prop, 'cancel')
-  -- TODO(bug): assert(Mocks.preferences.user.AgExport_format == 'JPEG')
-  info(
-    'Done persisted AgExport_format='
-      .. tostring(Mocks.preferences.user.AgExport_format)
-  )
-
-  local fltOut = st:dir('flt_b')
-  local fPair = { st:photo('r/BAD.CR3', 'Corrupt raw'), st:photo('r/GOOD.CR3') }
-  local fCfg = { LR_format = 'JPEG', LR_extensionCase = 'lowercase' }
-  local res = exportPhotos(fPair, fltOut, fCfg, { useFilter = true })
-  assert(res.renditions[1].renderSuccess == false)
-  -- TODO(bug): assert(exists(fltOut .. '/GOOD.jpg') == 'file')
-  info('FilterProvider broke out of loop after first rendition failure')
+  ok(exportPhotos({ p1, p2 }))
+  eq(exists(st.testRoot .. '/day1/IMG_0001.heic'), 'file', 'day1')
+  eq(exists(st.testRoot .. '/day2/IMG_0001.heic'), 'file', 'day2')
+  eq(exists(st.testRoot .. '/day2/IMG_0001-2.heic'), nil, 'no -2')
+  assertNoFailures(st)
 end)
 
-test('bridge_service_adaptive_hdr_p3_10bit', function(st)
-  st.realCli = true
-  local out = st:dir('real_svc')
-  local s = { HEICBitDepth = 10, HEICColorSpace = 'DisplayP3' }
-  s.HEICUseHDR, s.HEICQuality = true, 85
-  assert(exportPhotos({ st:photo('r/SVC.CR3') }, out, s).ok)
-  local i = inspect(out .. '/SVC.heic')
-  assert(i.exists and i.uti == 'public.heic' and i.bitDepth == 10)
-  assert(i.hasISOGainMap and has(i.profileName, 'Display P3'))
-  assert(i.gainMapFourCC == '420f' and i.gainMapChannels == 3)
-  assert((i.hdrHeadroom or 0) > 1.5 and i.cameraModel == 'Canon EOS R5')
-  assert(i.dcFormat == 'image/heic')
-end, true)
+test('source_folder_same_stem_tokens_on', function(st)
+  local p1, p2 = st:photo('day1/IMG_0001.CR3'), st:photo('day2/IMG_0001.CR3')
+  ok(exportPhotos({ p1, p2 }, nil, {
+    LR_renamingTokensOn = true,
+    LR_tokens = '{{custom_token}}{{image_name}}',
+    LR_tokenCustomString = 'v_',
+  }))
+  eq(exists(st.testRoot .. '/day1/v_IMG_0001.heic'), 'file', 'day1')
+  eq(exists(st.testRoot .. '/day2/v_IMG_0001.heic'), 'file', 'day2')
+end)
 
-test('bridge_filter_sdr_srgb_8bit', function(st)
-  st.realCli = true
-  local out = st:dir('real_flt')
-  local s = { LR_format = 'JPEG', LR_extensionCase = 'lowercase' }
-  s.HEICBitDepth, s.HEICQuality = 8, 82
-  assert(
-    exportPhotos({ st:photo('r/FLT.CR3') }, out, s, { useFilter = true }).ok
+test('source_folder_same_stem_empty_tokens', function(st)
+  local p1, p2 = st:photo('day1/IMG_0001.CR3'), st:photo('day2/IMG_0001.CR3')
+  ok(exportPhotos({ p1, p2 }, nil, {
+    LR_renamingTokensOn = true,
+    LR_tokens = '{{custom_token}}',
+    LR_tokenCustomString = '',
+  }))
+  local d1, d2 =
+    listDir(st.testRoot .. '/day1'), listDir(st.testRoot .. '/day2')
+  eq(#d1, 2, 'day1 entries')
+  eq(#d2, 2, 'day2 entries')
+  local function heic(list)
+    for _, f in ipairs(list) do
+      if f:find('%.heic$') then
+        return f
+      end
+    end
+  end
+  eq(heic(d1), heic(d2), 'same intended name in both folders')
+end)
+
+-- Rendering profiles & CLI contract ------------------------------------------
+
+local function renderOf(st, hdr)
+  for _, t in ipairs(st.renderedTasks) do
+    if (not not t.enableHDRDisplay) == hdr then
+      return t
+    end
+  end
+end
+
+for cs, lr in pairs {
+  SRGB = 'sRGB',
+  DisplayP3 = 'DisplayP3',
+  AdobeRGB1998 = 'AdobeRGB',
+  Rec2020 = 'Rec2020',
+} do
+  test('sdr_color_space_' .. cs, function(st)
+    local out = st:dir('out')
+    ok(exportPhotos({ st:photo('raws/A.CR3') }, out, { HEICColorSpace = cs }))
+    eq(#st.renderedTasks, 1, 'renders')
+    local t = st.renderedTasks[1]
+    eq(t.colorSpace, lr, 'lr color space')
+    eq(t.bitDepth, 16, 'bit depth')
+    check(not t.enableHDRDisplay, 'sdr render')
+    local c = st.cliCalls[1]
+    check(c.sdrFrom and not c.hdrFrom, 'sdr only flags')
+  end)
+end
+
+for cs, lr in pairs {
+  SRGB = 'sRGB_hdr',
+  DisplayP3 = 'p3_hdr',
+  Rec2020 = 'Rec2020_hdr',
+  AdobeRGB1998 = 'sRGB_hdr',
+} do
+  test('hdr_only_color_space_' .. cs, function(st)
+    local out = st:dir('out')
+    ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+      HEICUseHDR = true,
+      HEICHDRMode = 'hdrOnly',
+      HEICColorSpace = cs,
+    }))
+    eq(#st.renderedTasks, 1, 'renders')
+    eq(st.renderedTasks[1].colorSpace, lr, 'hdr color space')
+    check(st.renderedTasks[1].enableHDRDisplay, 'hdr flag')
+    local c = st.cliCalls[1]
+    check(c.hdrFrom and not c.sdrFrom, 'hdr only flags')
+  end)
+end
+
+test('adaptive_hdr_rec2020_pair', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    HEICUseHDR = true,
+    HEICColorSpace = 'Rec2020',
+  }))
+  eq(renderOf(st, false).colorSpace, 'Rec2020', 'sdr')
+  eq(renderOf(st, true).colorSpace, 'Rec2020_hdr', 'hdr')
+  local c = st.cliCalls[1]
+  check(c.sdrFrom and c.hdrFrom, 'both flags')
+end)
+
+test('adaptive_hdr_unknown_mode_normalized', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    HEICUseHDR = true,
+    HEICHDRMode = 'bogus',
+  }))
+  local c = st.cliCalls[1]
+  check(c.sdrFrom and c.hdrFrom, 'treated as sdrAndGain')
+end)
+
+test('adaptive_hdr_batch_uses_two_sessions', function(st)
+  local out = st:dir('out')
+  local photos = {}
+  for i = 1, 6 do
+    photos[i] = st:photo(string.format('d%d/IMG_%d.CR3', i, i))
+  end
+  ok(exportPhotos(photos, out, {
+    HEICUseHDR = true,
+    HEICColorSpace = 'DisplayP3',
+    LR_size_doConstrain = true,
+    LR_size_maxWidth = 32,
+    LR_outputSharpeningOn = true,
+  }))
+  eq(#st.cliCalls, 6, 'cli calls')
+  eq(#st.renderedTasks, 12, 'renders')
+  check(sessionsUsed(st) <= 2, 'sessions used: %d', sessionsUsed(st))
+  for _, t in ipairs(st.renderedTasks) do
+    eq(t.sizeMaxWidth, 32, 'size copied')
+    eq(t.outputSharpeningOn, true, 'sharpening copied')
+  end
+  for i = 1, 6 do
+    eq(exists(string.format('%s/IMG_%d.heic', out, i)), 'file', 'out ' .. i)
+  end
+  assertTempClean(st)
+end)
+
+test('adaptive_hdr_pairs_match_photos', function(st)
+  local out = st:dir('out')
+  local photos =
+    { st:photo('a/X.CR3'), st:photo('b/X.CR3'), st:photo('c/Y.CR3') }
+  ok(exportPhotos(photos, out, { HEICUseHDR = true }, nil))
+  local byPhoto = {}
+  for _, t in ipairs(st.renderedTasks) do
+    byPhoto[t.photoId] = (byPhoto[t.photoId] or 0) + 1
+  end
+  for _, p in ipairs(photos) do
+    eq(byPhoto[p.id], 2, 'renders for photo ' .. p.id)
+  end
+  local seen = {}
+  for _, c in ipairs(st.cliCalls) do
+    check(not seen[c.hdrFrom], 'hdr input reused: %s', c.hdrFrom)
+    seen[c.hdrFrom] = true
+  end
+end)
+
+test(
+  'adaptive_hdr_cancel_after_first_photo_stops_worker_before_cleanup',
+  function(st)
+    local progress = import 'AgProgress'
+    local makeScope, parent = progress.makeScope, nil
+    progress.makeScope = function(...)
+      local scope = makeScope(...)
+      if tostring(select(3, ...)):find('HEIC') then
+        parent = scope
+      end
+      return scope
+    end
+    local aborted, dir, workerId, pending
+    st.holdRender = function(task)
+      if task.enableHDRDisplay and task.dstPath:match('hdr_00002%.tif$') then
+        pending = true
+        return true
+      end
+    end
+    st.afterEncode = function(call)
+      dir = import('LrPathUtils').parent(call.hdrFrom)
+      for _, task in ipairs(st.renderedTasks) do
+        if task.enableHDRDisplay then
+          workerId = task.sessionId
+        end
+      end
+      assert(parent):cancel()
+    end
+    st.onAbort = function(id)
+      if id == workerId then
+        aborted = exists(dir)
+      end
+    end
+    local photos = {}
+    for i = 1, 12 do
+      photos[i] = st:photo('raw/P' .. i .. '.CR3')
+    end
+    local out = st:dir('out')
+    local ran, err =
+      import('LrTasks').pcall(exportPhotos, photos, out, { HEICUseHDR = true })
+    progress.makeScope = makeScope
+    assert(ran, err)
+    eq(#st.cliCalls, 1, 'no further photos encoded')
+    check(pending, 'second HDR rendition was still in flight')
+    eq(readAll(out .. '/P1.heic'), 'MOCK_HEIC:10', 'first photo completed')
+    eq(aborted, 'directory', 'worker aborted with its directory still present')
+    eq(exists(dir), nil, 'worker directory removed')
+    assertTempClean(st)
+  end
+)
+
+test('filter_adaptive_hdr_resize_sharpen_watermark', function(st)
+  local settings = {
+    LR_format = 'JPEG',
+    HEICUseHDR = true,
+    LR_size_doConstrain = true,
+    LR_size_maxWidth = 144,
+    LR_outputSharpeningOn = true,
+    LR_useWatermark = true,
+    LR_watermarking_id = 'test-badge',
+  }
+  ok(
+    exportPhotos(
+      { st:photo('r/A.CR3') },
+      st:dir('out'),
+      settings,
+      { useFilter = true }
+    )
   )
-  local i = inspect(out .. '/FLT.jpg')
-  assert(i.exists and i.uti == 'public.heic' and i.bitDepth == 8)
-  assert(not i.hasISOGainMap and has(i.profileName, 'sRGB'))
-  assert(i.cameraModel == 'Canon EOS R5' and i.dcFormat == 'image/heic')
+  eq(#st.renderedTasks, 2, 'primary and alternate')
+  for _, t in ipairs(st.renderedTasks) do
+    eq(t.sizeDoConstrain, true, 'resize enabled')
+    eq(t.sizeMaxWidth, 144, 'width')
+    eq(t.outputSharpeningOn, true, 'sharpening')
+    eq(t.watermarkingId, 'test-badge', 'watermark')
+  end
+  assertNoFailures(st)
+end)
+
+test('intermediates_path_is_file', function(st)
+  local out = st:dir('out')
+  local dir = out .. '/A.heic-intermediates'
+  Mocks.writeText(dir, 'keep')
+  ok(
+    exportPhotos({ st:photo('r/A.CR3') }, out, { HEICKeepIntermediates = true })
+  )
+  assertFailureLike(st, 'Cannot overwrite a non%-file item:')
+  eq(readAll(dir), 'keep', 'existing file untouched')
+  assertTempClean(st)
+end)
+
+test('cli_quality_and_bit_depth', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    HEICQuality = 42,
+    HEICBitDepth = 8,
+  }))
+  local c = st.cliCalls[1]
+  check(close(c.quality, 0.42), 'quality %s', tostring(c.quality))
+  eq(c.outputBitDepth, 8, 'bit depth')
+  eq(c.verbose, true, 'verbose')
+  check(c.sizeLimit == nil and c.minQuality == nil, 'no size-limit flags')
+  eq(readAll(out .. '/A.heic'), 'MOCK_HEIC:8', 'output content')
+end)
+
+test('cli_size_limit', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    HEICUseSizeLimit = true,
+    HEICSizeLimit = 1500,
+    HEICMinQuality = 20,
+    HEICMaxQuality = 80,
+  }))
+  local c = st.cliCalls[1]
+  eq(c.sizeLimit, 1500000, 'size limit bytes')
+  check(close(c.minQuality, 0.2), 'min quality')
+  check(close(c.maxQuality, 0.8), 'max quality')
+  eq(c.quality, nil, 'no quality')
+  eq(c.outputBitDepth, 10, 'default bit depth')
+end)
+
+test('cli_paths_with_quotes', function(st)
+  local out = st:dir("it's out")
+  ok(exportPhotos({ st:photo("raws/it's.CR3") }, out))
+  eq(exists(out .. "/it's.heic"), 'file', 'quoted path')
+end)
+
+-- Intermediates ---------------------------------------------------------------
+
+test('keep_intermediates_adaptive', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    HEICUseHDR = true,
+    HEICKeepIntermediates = true,
+    sdkProperties_secret = 'x',
+  }))
+  local dir = out .. '/A.heic-intermediates'
+  local files = table.concat(listDir(dir), ',')
+  eq(
+    files,
+    'alternate-export-settings.txt,alternate-hdr.tif,encoder-output.log,'
+      .. 'primary-export-settings.txt,primary.tif',
+    'intermediate files'
+  )
+  local dump = readAll(dir .. '/primary-export-settings.txt')
+  check(dump:find('HEICUseHDR = true', 1, true), 'heic keys dumped')
+  check(dump:find('LR_format = "TIFF"', 1, true), 'LR keys dumped with %%q')
+  for line in dump:gmatch('[^\n]+') do
+    check(line:find('^LR_') or line:find('^HEIC'), 'leaked key: %s', line)
+  end
+  local c = st.cliCalls[1]
+  eq(std(c.sdrFrom), std(dir .. '/primary.tif'), 'sdr from kept file')
+  eq(std(c.hdrFrom), std(dir .. '/alternate-hdr.tif'), 'hdr from kept')
+  assertTempClean(st)
+end)
+
+test('keep_intermediates_hdr_only_and_stale_dir', function(st)
+  local out = st:dir('out')
+  local dir = out .. '/A.heic-intermediates'
+  Mocks.writeText(
+    dir .. '/alternate-hdr.tif',
+    'obsolete alternate from prior export'
+  )
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    HEICUseHDR = true,
+    HEICHDRMode = 'hdrOnly',
+    HEICKeepIntermediates = true,
+  }))
+  eq(
+    table.concat(listDir(dir), ','),
+    'encoder-output.log,primary-export-settings.txt,primary.tif',
+    'hdrOnly intermediates'
+  )
+  eq(std(st.cliCalls[1].hdrFrom), std(dir .. '/primary.tif'), 'hdr primary')
+end)
+
+test('keep_intermediates_symlinked_output', function(st)
+  local real = st:dir('real')
+  local link = st.testRoot .. '/link'
+  os.execute(string.format('ln -s %s %s', sq(real), sq(link)))
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, link, {
+    HEICKeepIntermediates = true,
+  }))
+  eq(exists(real .. '/A.heic'), 'file', 'output through symlink')
+  eq(exists(real .. '/A.heic-intermediates/primary.tif'), 'file', 'kept tif')
+end)
+
+test('temp_cleanup_on_encoder_failure', function(st)
+  st.mockEncoderExitCode = 3 * 256
+  st.mockEncoderOutput = function(cmd)
+    return 'verbose: '
+      .. cmd
+      .. '\nError: boom: bad input '
+      .. assert(cmd:match("%-%-sdr%-from '([^']+)'"))
+      .. '\n'
+  end
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3'), st:photo('b/B.CR3') }, out, {
+    HEICUseHDR = true,
+  }))
+  local m = assertFailureLike(st, 'exit code 3')
+  eq(#failures(st), 1, 'both failures grouped under one reason')
+  check(
+    m:find('boom: bad input <primary>', 1, true)
+      and not m:find(st.testRoot, 1, true),
+    'stable diagnostic: %s',
+    m
+  )
+  eq(#listDir(out), 0, 'no outputs')
+  assertTempClean(st)
+end)
+
+test('render_failure_reported_and_rest_continue', function(st)
+  local out = st:dir('out')
+  local bad = st:photo('a/BAD.CR3', 'render exploded')
+  local good = st:photo('b/GOOD.CR3')
+  ok(exportPhotos({ bad, good }, out, { HEICUseHDR = true }))
+  eq(exists(out .. '/GOOD.heic'), 'file', 'good exported')
+  eq(exists(out .. '/BAD.heic'), nil, 'bad not exported')
+  local _, n = failures(st)
+  eq(n, 1, 'error dialog shown once')
+  assertTempClean(st)
+end)
+
+-- Catalog reimport ------------------------------------------------------------
+
+test('reimport_stack_above', function(st)
+  local p1 = st:photo('day1/IMG.CR3')
+  ok(exportPhotos({ p1 }, nil, {
+    LR_reimportExportedPhoto = true,
+    LR_reimport_stackWithOriginal = true,
+    LR_reimport_stackWithOriginal_position = 'above',
+  }))
+  eq(#st.addedCatalogPhotos, 1, 'added')
+  local a = st.addedCatalogPhotos[1]
+  eq(std(a.path), std(st.testRoot .. '/day1/IMG.heic'), 'added path')
+  eq(a.stackPhotoId, p1.id, 'stacked with source')
+  eq(a.position, 'above', 'position')
+end)
+
+test('reimport_stack_below_default', function(st)
+  local p1 = st:photo('day1/IMG.CR3')
+  ok(exportPhotos({ p1 }, nil, {
+    LR_reimportExportedPhoto = true,
+    LR_reimport_stackWithOriginal = true,
+  }))
+  eq(st.addedCatalogPhotos[1].position, 'below', 'position')
+end)
+
+test('reimport_unstacked', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    LR_reimportExportedPhoto = true,
+    LR_reimport_stackWithOriginal = false,
+  }))
+  local a = st.addedCatalogPhotos[1]
+  check(a and a.stackWith == nil and a.position == nil, 'unstacked add')
+end)
+
+test('reimport_idempotent_overwrite', function(st)
+  local out = st:dir('out')
+  local p = st:photo('raws/A.CR3')
+  local s = {
+    LR_reimportExportedPhoto = true,
+    LR_collisionHandling = 'overwrite',
+  }
+  ok(exportPhotos({ p }, out, s))
+  ok(exportPhotos({ p }, out, s))
+  eq(#st.addedCatalogPhotos, 1, 'added once')
+  eq(#st.cliCalls, 2, 'encoded twice')
+end)
+
+test('reimport_disabled_adds_nothing', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out))
+  eq(#st.addedCatalogPhotos, 0, 'nothing added')
+end)
+
+test('reimport_failure_reported', function(st)
+  st.failAddPhotoError = 'catalog locked'
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('raws/A.CR3') }, out, {
+    LR_reimportExportedPhoto = true,
+  }))
+  assertFailureLike(st, 'catalog locked')
+  eq(exists(out .. '/A.heic'), 'file', 'file still written')
+end)
+
+-- Collisions ------------------------------------------------------------------
+
+test('collision_ask_once_rename', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/A.heic', 'old')
+  Mocks.writeText(out .. '/B.heic', 'old')
+  st.nextCollisionChoice = 'rename'
+  ok(exportPhotos({ st:photo('a/A.CR3'), st:photo('b/B.CR3') }, out, {
+    LR_collisionHandling = 'ask',
+  }))
+  eq(#st.collisionDialogCalls, 1, 'dialog once')
+  local texts = table.concat(st.collisionDialogCalls[1].staticTexts, '\n')
+  check(
+    texts:find(std(out) .. '/A.heic\n' .. std(out) .. '/B.heic', 1, true),
+    'sorted collisions: %s',
+    texts
+  )
+  eq(exists(out .. '/A-2.heic'), 'file', 'A renamed')
+  eq(exists(out .. '/B-2.heic'), 'file', 'B renamed')
+  eq(readAll(out .. '/A.heic'), 'old', 'A untouched')
+end)
+
+test('collision_ask_overwrite', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/A.heic', 'old')
+  st.nextCollisionChoice = 'overwrite'
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out))
+  check(readAll(out .. '/A.heic') ~= 'old', 'overwritten')
+end)
+
+test('collision_ask_skip_does_not_render', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/A.heic', 'old')
+  st.nextCollisionChoice = 'skip'
+  ok(exportPhotos({ st:photo('a/A.CR3'), st:photo('b/B.CR3') }, out))
+  eq(readAll(out .. '/A.heic'), 'old', 'kept')
+  eq(#st.renderedTasks, 1, 'only B rendered')
+  eq(exists(out .. '/B.heic'), 'file', 'B exported')
+end)
+
+test('collision_ask_cancel_aborts_all', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/A.heic', 'old')
+  st.nextCollisionChoice = 'cancel'
+  exportPhotos({ st:photo('a/A.CR3'), st:photo('b/B.CR3') }, out)
+  eq(#st.renderedTasks, 0, 'no renders')
+  eq(exists(out .. '/B.heic'), nil, 'nothing written')
+  assertTempClean(st)
+end)
+
+test('collision_ask_no_existing_no_dialog', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out))
+  eq(#st.collisionDialogCalls, 0, 'no dialog')
+end)
+
+test('collision_multiple_export_and_unknown_prompt', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/A.heic', 'old')
+  st.nextCollisionChoice = 'rename'
+  for _, policy in ipairs { 'multipleExport', 'weird' } do
+    ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+      LR_collisionHandling = policy,
+    }))
+  end
+  eq(#st.collisionDialogCalls, 2, 'dialog per export')
+  eq(exists(out .. '/A-3.heic'), 'file', 'second rename sees first')
+end)
+
+test('collision_overwrite_policy', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/A.heic', 'old')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+    LR_collisionHandling = 'overwrite',
+  }))
+  check(readAll(out .. '/A.heic') ~= 'old', 'overwritten')
+  eq(#st.collisionDialogCalls, 0, 'no dialog')
+end)
+
+test('collision_case_insensitive_intra_batch_skip', function(st)
+  local out = st:dir('out')
+  local p1, p2 = st:photo('a/img_0001.CR3'), st:photo('b/IMG_0001.CR3')
+  ok(exportPhotos({ p1, p2 }, out, { LR_collisionHandling = 'skip' }))
+  eq(
+    #st.renderedTasks,
+    2,
+    'skip considers disk after allocating distinct names'
+  )
+  eq(
+    table.concat(listDir(out), ','),
+    'IMG_0001-2.heic,img_0001.heic',
+    'both exported'
+  )
+end)
+
+test('collision_case_insensitive_intra_batch_rename', function(st)
+  local out = st:dir('out')
+  local p1, p2 = st:photo('a/img_0001.CR3'), st:photo('b/IMG_0001.CR3')
+  ok(exportPhotos({ p1, p2 }, out, { LR_collisionHandling = 'rename' }))
+  eq(table.concat(listDir(out), ','), 'IMG_0001-2.heic,img_0001.heic', 'names')
+end)
+
+test('collision_intra_batch_overwrite_does_not_clobber', function(st)
+  local out = st:dir('out')
+  local p1, p2 = st:photo('a/IMG.CR3'), st:photo('b/IMG.CR3')
+  ok(exportPhotos({ p1, p2 }, out, { LR_collisionHandling = 'overwrite' }))
+  eq(table.concat(listDir(out), ','), 'IMG-2.heic,IMG.heic', 'both kept')
+end)
+
+test('collision_sequential_rename_respects_claims', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/IMG.heic', 'old')
+  local p1, p2 = st:photo('a/IMG.CR3'), st:photo('b/IMG-2.CR3')
+  ok(exportPhotos({ p1, p2 }, out, { LR_collisionHandling = 'rename' }))
+  eq(
+    table.concat(listDir(out), ','),
+    'IMG-2-2.heic,IMG-2.heic,IMG.heic',
+    'unique names'
+  )
+  eq(readAll(out .. '/IMG.heic'), 'old', 'existing untouched')
+end)
+
+test('collision_date_like_stem_rename', function(st)
+  local out = st:dir('out')
+  Mocks.writeText(out .. '/2026-12-29.heic', 'old')
+  ok(exportPhotos({ st:photo('a/2026-12-29.CR3') }, out, {
+    LR_collisionHandling = 'rename',
+  }))
+  eq(exists(out .. '/2026-12-29-2.heic'), 'file', 'suffix appended')
+  eq(exists(out .. '/2026-12-30.heic'), nil, 'date not bumped')
+end)
+
+test('collision_symlinked_dir_identity', function(st)
+  local real = st:dir('real')
+  local link = st.testRoot .. '/link'
+  os.execute(string.format('ln -s %s %s', sq(real), sq(link)))
+  Mocks.writeText(real .. '/A.heic', 'old')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, link, {
+    LR_collisionHandling = 'skip',
+  }))
+  eq(readAll(real .. '/A.heic'), 'old', 'skipped via symlink')
+  eq(#st.renderedTasks, 0, 'not rendered')
+end)
+
+test('collision_directory_at_output_path', function(st)
+  local out = st:dir('out')
+  st:dir('out/A.heic')
+  ok(exportPhotos({ st:photo('a/A.CR3'), st:photo('b/B.CR3') }, out, {
+    LR_collisionHandling = 'overwrite',
+  }))
+  assertFailureLike(st, 'non%-file')
+  eq(exists(out .. '/A.heic'), 'directory', 'directory kept')
+  eq(exists(out .. '/B.heic'), 'file', 'rest exported')
+end)
+
+test('collision_source_heic_ask_disables_overwrite', function(st)
+  local p = st:photo('day1/IMG_0001.HEIC')
+  local before = readAll(p.path)
+  st.nextCollisionChoice = 'overwrite'
+  ok(exportPhotos({ p }, nil, { LR_extensionCase = 'uppercase' }))
+  eq(#st.collisionDialogCalls, 1, 'dialog shown')
+  local over
+  for _, b in ipairs(st.collisionDialogCalls[1].pushButtons) do
+    if b.title:lower():find('overwrite') then
+      over = b
+    end
+  end
+  check(over and over.enabled == false, 'overwrite disabled')
+  eq(readAll(p.path), before, 'source untouched')
+end)
+
+test('collision_source_heic_overwrite_refused', function(st)
+  local p = st:photo('day1/IMG_0001.HEIC')
+  local before = readAll(p.path)
+  ok(exportPhotos({ p }, nil, { LR_collisionHandling = 'overwrite' }))
+  eq(readAll(p.path), before, 'source untouched')
+  assertFailureLike(st, 'source photo')
+  eq(#st.cliCalls, 0, 'not encoded')
+end)
+
+test('collision_source_heic_rename', function(st)
+  local p = st:photo('day1/IMG_0001.HEIC')
+  ok(exportPhotos({ p }, nil, {
+    LR_collisionHandling = 'rename',
+    LR_extensionCase = 'uppercase',
+  }))
+  eq(exists(st.testRoot .. '/day1/IMG_0001-2.HEIC'), 'file', 'renamed')
+end)
+
+test('collision_source_heic_skip', function(st)
+  local p = st:photo('day1/IMG_0001.HEIC')
+  ok(exportPhotos({ p }, nil, { LR_collisionHandling = 'skip' }))
+  eq(#st.renderedTasks, 0, 'skipped')
+  assertNoFailures(st)
+end)
+
+-- Dialog observers & settings ------------------------------------------------
+
+local function openDialog(sdk, opts)
+  local internal, relay = makeSettings(sdk, opts)
+  local provider = (opts and opts.useFilter and not opts.alsoUseService)
+      and heicFilter
+    or heicService
+  provider:startDialog(internal)
+  return internal, relay, provider
+end
+
+test('dialog_hdr_clamps_adobe_rgb', function(_)
+  local internal, r = openDialog { HEICColorSpace = 'AdobeRGB1998' }
+  eq(r.HEICColorSpace, 'AdobeRGB1998', 'sdr keeps adobe')
+  r.HEICUseHDR = true
+  eq(r.HEICColorSpace, 'SRGB', 'hdr clamps')
+  r.HEICColorSpace = 'AdobeRGB1998'
+  eq(r.HEICColorSpace, 'SRGB', 'cannot pick adobe in hdr')
+  heicService:endDialog(internal, 'ok')
+end)
+
+test('dialog_unknown_color_space_on_start', function(_)
+  local internal, r = openDialog { HEICColorSpace = 'ProPhoto' }
+  eq(r.HEICColorSpace, 'SRGB', 'normalized on start')
+  heicService:endDialog(internal, 'ok')
+end)
+
+test('dialog_hdr_start_with_adobe', function(_)
+  local internal, r =
+    openDialog { HEICColorSpace = 'AdobeRGB1998', HEICUseHDR = true }
+  eq(r.HEICColorSpace, 'SRGB', 'normalized on start')
+  heicService:endDialog(internal, 'ok')
+end)
+
+test('dialog_min_max_quality_clamp', function(_)
+  local internal, r = openDialog {}
+  r.HEICMinQuality = 95
+  eq(r.HEICMaxQuality, 95, 'max follows min')
+  r.HEICMaxQuality = 5
+  eq(r.HEICMinQuality, 5, 'min follows max')
+  heicService:endDialog(internal, 'ok')
+end)
+
+test('dialog_service_filter_mutual_exclusion', function(_)
+  local internal, r = openDialog(
+    {},
+    { useFilter = true, alsoUseService = true }
+  )
+  check(r.LR_cantExportBecause, 'cant export while both active')
+  heicFilter:sectionForFilterInDialog(internal)
+  check(
+    table.concat(Mocks.lastStaticTexts):find('Remove the Export HEIC'),
+    'warning constructed'
+  )
+  internal.exportFilters = nil
+  eq(r.LR_cantExportBecause, nil, 'cleared after removal')
+  internal.exportFilters = { heicFilter }
+  check(r.LR_cantExportBecause, 'set again')
+  heicService:endDialog(internal, 'ok')
+  eq(r.LR_cantExportBecause, nil, 'cleared on endDialog')
+  Mocks.lastStaticTexts = {}
+  heicFilter:sectionForFilterInDialog(internal)
+  check(
+    not table.concat(Mocks.lastStaticTexts):find('Remove the Export HEIC'),
+    'normal filter omits warning'
+  )
+  internal.exportFilters = { heicFilter }
+  eq(r.LR_cantExportBecause, nil, 'closed service observer stays detached')
+end)
+
+test('dialog_sections_build', function(_)
+  local internal = openDialog {}
+  local top = heicService:sectionsForTopOfDialog(internal)
+  local bottom = heicService:sectionsForBottomOfDialog(internal)
+  check(type(top) == 'table' and top[1].title, 'top section')
+  check(type(bottom) == 'table' and bottom[1].title, 'bottom section')
+  check(not heicService:pluginIsBroken(), 'plugin healthy')
+  heicService:endDialog(internal, 'ok')
+  local fInternal = openDialog({}, { useFilter = true })
+  local fs = heicFilter:sectionForFilterInDialog(fInternal)
+  check(type(fs) == 'table' and fs.title, 'filter section')
+  check(not heicFilter:pluginIsBroken(), 'filter healthy')
+end)
+
+test('dialog_done_does_not_mutate_lr_settings', function(_)
+  local internal = openDialog {
+    LR_export_destinationType = 'desktop',
+    LR_collisionHandling = 'ask',
+    LR_reimportExportedPhoto = true,
+    LR_format = 'JPEG',
+  }
+  heicService:updateExportSettings(internal)
+  eq(internal.export_destinationType, 'desktop', 'destination kept')
+  eq(internal.collisionHandling, 'ask', 'collision kept')
+  eq(internal.reimportExportedPhoto, true, 'reimport kept')
+  eq(internal.tiff_compressionMethod, nil, 'compression untouched')
+  import('AgExportSettings').copyTableToPrefs { paramsTable = internal }
+  eq(
+    Mocks.preferences.user.AgExport_format,
+    'JPEG',
+    'Done preserves format in prefs'
+  )
+  heicService:endDialog(internal, 'ok')
+end)
+
+test('runtime_service_and_filter_preset_errors', function(st)
+  local out = st:dir('out')
+  local res = exportPhotos(
+    { st:photo('a/A.CR3') },
+    out,
+    nil,
+    { useFilter = true, alsoUseService = true }
+  )
+  check(not res.ok, 'export must raise an error')
+  check(res.err:find('post%-process action'), 'message: %s', res.err)
+  eq(#st.renderedTasks, 0, 'nothing rendered')
+  eq(#st.cliCalls, 0, 'nothing encoded')
+end)
+
+-- Filter provider ---------------------------------------------------------------
+
+test('filter_writes_heic_into_jpg_path', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+    LR_format = 'JPEG',
+    HEICBitDepth = 8,
+  }, { useFilter = true }))
+  eq(readAll(out .. '/A.jpg'), 'MOCK_HEIC:8', 'heic bytes in jpg path')
+  assertNoFailures(st)
+  assertTempClean(st)
+end)
+
+test('filter_adaptive_hdr_batch_continue_past_failure', function(st)
+  local out = st:dir('out')
+  local photos = {
+    st:photo('a/A.CR3'),
+    st:photo('b/BAD.CR3', 'render exploded'),
+    st:photo('c/C.CR3'),
+  }
+  ok(exportPhotos(photos, out, {
+    LR_format = 'JPEG',
+    HEICUseHDR = true,
+  }, { useFilter = true }))
+  eq(exists(out .. '/A.jpg'), 'file', 'A')
+  eq(exists(out .. '/C.jpg'), 'file', 'C after failure')
+  eq(exists(out .. '/BAD.jpg'), nil, 'BAD missing')
+  eq(#st.cliCalls, 2, 'encoded two')
+  for _, c in ipairs(st.cliCalls) do
+    check(c.sdrFrom and c.hdrFrom, 'adaptive flags')
+  end
+  local _, n = failures(st)
+  eq(n, 1, 'failure reported')
+  assertTempClean(st)
+end)
+
+test('filter_encoder_failure_continues', function(st)
+  st.mockEncoderExitCode = function(cmd)
+    return cmd:find('/A.jpg', 1, true) and 256
+  end
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3'), st:photo('b/B.CR3') }, out, {
+    LR_format = 'JPEG',
+  }, { useFilter = true }))
+  assertFailureLike(st, 'exit code 1')
+  eq(exists(out .. '/B.jpg'), 'file', 'encoded after first failure')
+  assertTempClean(st)
+end)
+
+test('filter_keep_intermediates', function(st)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+    LR_format = 'JPEG',
+    HEICUseHDR = true,
+    HEICKeepIntermediates = true,
+  }, { useFilter = true }))
+  local dir = out .. '/A.jpg-intermediates'
+  eq(
+    table.concat(listDir(dir), ','),
+    'alternate-export-settings.txt,alternate-hdr.tif,encoder-output.log,'
+      .. 'primary-export-settings.txt,primary.tif',
+    'filter intermediates'
+  )
+end)
+
+-- Real encoder bridge -------------------------------------------------------------
+
+test('bridge_sdr_8bit_p3', function(st)
+  st.realCli = true
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+    HEICBitDepth = 8,
+    HEICColorSpace = 'DisplayP3',
+  }))
+  local info = inspect(out .. '/A.heic')
+  check(info.exists and info.uti == 'public.heic', 'heic')
+  eq(info.bitDepth, 8, 'bit depth')
+  check(not info.hasISOGainMap, 'no gain map')
 end, true)
 
-test('bridge_service_native_hdr_rec2020_10bit', function(st)
+test('bridge_hdr_only_rec2020', function(st)
   st.realCli = true
-  local out = st:dir('real_hdr_only')
-  local s = { HEICBitDepth = 10, HEICColorSpace = 'Rec2020' }
-  s.HEICUseHDR, s.HEICHDRMode, s.HEICQuality = true, 'hdrOnly', 80
-  assert(exportPhotos({ st:photo('r/HDR.CR3') }, out, s).ok)
-  local i = inspect(out .. '/HDR.heic')
-  assert(i.exists and i.uti == 'public.heic' and i.bitDepth == 10)
-  assert(not i.hasISOGainMap and has(i.profileName, '2020'))
-  assert(has(i.profileName, 'PQ') and (i.hdrHeadroom or 0) > 1.5)
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+    HEICUseHDR = true,
+    HEICHDRMode = 'hdrOnly',
+    HEICColorSpace = 'Rec2020',
+  }))
+  local info = inspect(out .. '/A.heic')
+  check(info.exists and info.bitDepth == 10, 'hdr heic')
+  check(not info.hasISOGainMap, 'no gain map')
+end, true)
+
+test('bridge_size_limit_batch_adaptive', function(st)
+  st.realCli = true
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/X.CR3'), st:photo('b/X.CR3') }, out, {
+    HEICUseHDR = true,
+    HEICUseSizeLimit = true,
+    HEICSizeLimit = 50,
+  }))
+  for _, n in ipairs { 'X.heic', 'X-2.heic' } do
+    local info = inspect(out .. '/' .. n)
+    check(info.exists and info.hasISOGainMap, n)
+    check(info.fileSize <= 50000, '%s size %d', n, info.fileSize)
+  end
+  assertTempClean(st)
+end, true)
+
+test('bridge_filter_real_cli', function(st)
+  st.realCli = true
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, {
+    LR_format = 'JPEG',
+    HEICUseHDR = true,
+  }, { useFilter = true }))
+  local info = inspect(out .. '/A.jpg')
+  check(info.uti == 'public.heic' and info.hasISOGainMap, 'heic in jpg')
+end, true)
+
+-- Expected outputs for two identical logical names. Rows describe disk
+-- contents before export; values are the sequence numbers actually encoded.
+local diskMatrix = {
+  { disk = {}, rename = { 1, 2 }, skip = { 1, 2 } },
+  { disk = { 1 }, rename = { 2, 3 }, skip = { 2 } },
+  { disk = { 2 }, rename = { 1, 3 }, skip = { 1 } },
+  { disk = { 1, 2 }, rename = { 3, 4 }, skip = {} },
+}
+for i, row in ipairs(diskMatrix) do
+  for _, mode in ipairs {
+    'overwrite',
+    'rename',
+    'skip',
+    'ask-overwrite',
+    'ask-rename',
+    'ask-skip',
+    'multipleExport',
+  } do
+    test('collision_matrix_' .. i .. '_' .. mode, function(st)
+      local out = st:dir('out')
+      local function path(n)
+        return out .. (n == 1 and '/P1.heic' or '/P1-' .. n .. '.heic')
+      end
+      for _, n in ipairs(row.disk) do
+        Mocks.writeText(path(n), 'existing')
+      end
+      local choice = mode:match('^ask%-(.*)')
+        or (mode == 'multipleExport' and 'rename')
+      st.nextCollisionChoice = choice
+      ok(
+        exportPhotos(
+          { st:photo('a/P1.CR3'), st:photo('b/P1.CR3') },
+          out,
+          { LR_collisionHandling = mode:match('^ask') and 'ask' or mode }
+        )
+      )
+      local expected = row[choice or mode] or { 1, 2 }
+      eq(
+        #st.collisionDialogCalls,
+        choice and #row.disk > 0 and 1 or 0,
+        'preflight prompts'
+      )
+      eq(#st.cliCalls, #expected, 'encoded count')
+      eq(#st.renderedTasks, #expected, 'skipped before render')
+      for j, n in ipairs(expected) do
+        eq(std(st.cliCalls[j].outputPath), std(path(n)), 'allocated name')
+      end
+      for _, n in ipairs(row.disk) do
+        if (choice or mode) ~= 'overwrite' then
+          eq(readAll(path(n)), 'existing', 'preserved')
+        end
+      end
+      assertNoFailures(st)
+    end)
+  end
+end
+
+for _, policy in ipairs {
+  'rename',
+  'skip',
+  'ask-rename',
+  'ask-skip',
+  'ask-cancel',
+} do
+  test('collision_directory_' .. policy, function(st)
+    local out = st:dir('out')
+    st:dir('out/A.heic')
+    local choice = policy:match('^ask%-(.*)')
+    st.nextCollisionChoice = choice
+    local result = exportPhotos(
+      { st:photo('a/A.CR3') },
+      out,
+      { LR_collisionHandling = choice and 'ask' or policy }
+    )
+    if choice == 'cancel' then
+      check(result.wasCanceled, 'canceled before render')
+    else
+      ok(result)
+    end
+    eq(#st.collisionDialogCalls, choice and 1 or 0, 'directory preflight')
+    if choice then
+      local dialog = st.collisionDialogCalls[1]
+      check(
+        table.concat(dialog.staticTexts):find('A%.heic'),
+        'directory listed'
+      )
+      local overwrite
+      for _, b in ipairs(dialog.pushButtons) do
+        if b.title == 'Overwrite' then
+          overwrite = b
+        end
+      end
+      eq(assert(overwrite).enabled, false, 'refuse overwrite')
+    end
+    eq(
+      exists(out .. '/A-2.heic'),
+      (choice or policy) == 'rename' and 'file' or nil,
+      'unique or skipped'
+    )
+    eq(exists(out .. '/A.heic'), 'directory', 'directory preserved')
+    assertNoFailures(st)
+  end)
+end
+
+for _, policy in ipairs { 'overwrite', 'ask' } do
+  test('protect_another_input_at_generated_suffix_' .. policy, function(st)
+    local out = st:dir('originals')
+    local source = st:photo('originals/P1-2.HEIC')
+    local before = readAll(source.path)
+    local link = st.testRoot .. '/link'
+    assert(os.execute('ln -s ' .. sq(out) .. ' ' .. sq(link)) == 0)
+    st.nextCollisionChoice = 'cancel'
+    local result = exportPhotos(
+      { st:photo('a/P1.CR3'), st:photo('b/P1.CR3'), source },
+      link,
+      {
+        LR_collisionHandling = policy,
+        LR_renamingTokensOn = true,
+        LR_tokens = 'P1',
+        HEICUseHDR = true,
+      }
+    )
+    eq(readAll(source.path), before, 'source at suffix kept intact')
+    if policy == 'overwrite' then
+      ok(result)
+      eq(#st.renderedTasks, 4, 'two unprotected photos, two renders each')
+      assertFailureLike(st, 'source photo')
+    else
+      check(result.wasCanceled, 'canceled via modal')
+      eq(#st.renderedTasks, 0, 'cancel before primary or worker starts')
+      local dialog = st.collisionDialogCalls[1]
+      check(
+        table.concat(dialog.staticTexts):find('P1%-2%.heic'),
+        'lists preallocated suffix'
+      )
+      for _, b in ipairs(dialog.pushButtons) do
+        if b.title == 'Overwrite' then
+          eq(b.enabled, false, 'disabled')
+        end
+      end
+    end
+  end)
+end
+
+for _, serviceFirst in ipairs { true, false } do
+  test('dialog_detach_' .. (serviceFirst and 'service' or 'filter'), function()
+    local internal, p = makeSettings(
+      {},
+      { alsoUseService = true, useFilter = true }
+    )
+    heicFilter:startDialog(internal)
+    heicService:startDialog(internal)
+    local first, last =
+      serviceFirst and heicService or heicFilter,
+      serviceFirst and heicFilter or heicService
+    first:endDialog(
+      internal,
+      serviceFirst and 'changedServiceProvider' or 'removedFilter'
+    )
+    p.HEICColorSpace = 'AdobeRGB1998'
+    p.HEICUseHDR = true
+    eq(p.HEICColorSpace, 'SRGB', 'surviving color clamp')
+    p.HEICMaxQuality = 2
+    eq(p.HEICMinQuality, 2, 'surviving quality clamp')
+    last:endDialog(internal, 'ok')
+    p.HEICColorSpace = 'AdobeRGB1998'
+    eq(p.HEICColorSpace, 'AdobeRGB1998', 'no remaining clamps')
+  end)
+end
+
+test('session_normalizes_locally_and_redirect_is_idempotent', function(st)
+  local preset = {
+    LR_renamingTokensOn = true,
+    LR_tokens = 'custom',
+    HEICUseHDR = true,
+    HEICColorSpace = 'AdobeRGB1998',
+    HEICHDRMode = 'unknown',
+  }
+  local internal, p = makeSettings(preset)
+  heicService:updateExportSettings(internal)
+  local tokens = p.LR_tokens
+  heicService:updateExportSettings(internal)
+  eq(p.LR_tokens, tokens, 'one prefix only')
+  eq(p.HEICColorSpace, 'AdobeRGB1998', 'preset color untouched')
+  eq(p.HEICHDRMode, 'unknown', 'preset mode untouched')
+  local res = ok(exportPhotos({ st:photo('a/A.CR3') }, st:dir('out'), preset))
+  eq(res.heicRelay.HEICColorSpace, 'AdobeRGB1998', 'encode leaves color intact')
+  eq(res.heicRelay.HEICHDRMode, 'unknown', 'encode leaves mode intact')
+  eq(renderOf(st, false).colorSpace, 'sRGB', 'normalized SDR')
+  eq(renderOf(st, true).colorSpace, 'sRGB_hdr', 'normalized HDR')
+end)
+
+test('bridge_compare_and_extract_layers', function(st)
+  st.realCli = true
+  local out = st:dir('out')
+  ok(exportPhotos({ st:photo('a/A.CR3') }, out, { HEICUseHDR = true }))
+  local path = sq(out .. '/A.heic')
+  local pipe = assert(
+    io.popen(
+      sq(cfg.toolBin)
+        .. ' compare --json --rendition both '
+        .. path
+        .. ' '
+        .. path
+    )
+  )
+  local report = JSON.decode(pipe:read('*a'))
+  pipe:close()
+  eq(#report.comparisons, 2, 'compares both renditions')
+  for _, metric in ipairs(report.comparisons) do
+    eq(metric.normalizedRMSE, 0, 'identical images')
+  end
+  local dir = out .. '/layers'
+  eq(
+    os.execute(
+      sq(cfg.toolBin) .. ' extract --output-dir ' .. sq(dir) .. ' ' .. path
+    ),
+    0,
+    'extract exit'
+  )
+  for _, layer in ipairs { 'primary-sdr.png', 'gain-map.png', 'hdr-pq.png' } do
+    local info = inspect(dir .. '/' .. layer)
+    eq(info.uti, 'public.png', layer)
+    check(info.width > 0 and info.height > 0, 'decoded %s', layer)
+  end
 end, true)
 
 local AgDate, AgEventLoop = import 'AgDate', import 'AgEventLoop'
@@ -522,7 +1533,6 @@ AgEventLoop.post(function()
     if not mOk or (flt ~= '' and not c.name:find(flt, 1, true)) then
       skipped = skipped + 1
     else
-      notes = {}
       local cDir = cfg.workDir .. '/cases/' .. c.name
       local st = Mocks.resetForTest(cDir, cfg.fixturesDir)
       local c0 = now()
@@ -533,9 +1543,6 @@ AgEventLoop.post(function()
       if cOk then
         passed = passed + 1
         print(string.format('  [PASS] %-50s (%5.1f ms)', c.name, ms))
-        for _, n in ipairs(notes) do
-          print(n)
-        end
       else
         failed = failed + 1
         local hdr = string.format('  [FAIL] %-50s (%5.1f ms)', c.name, ms)

@@ -100,6 +100,7 @@ if defaults read "$pref_domain" >"$pref_before" 2>/dev/null; then
   defaults export "$pref_domain" "$pref_bak" && plutil -lint "$pref_bak" >/dev/null
   cp -p "$pref_bak" "$crash_backup"
 fi
+defaults write "$pref_domain" shouldShowWhatsNew -bool false
 
 cat >"$config_lua" <<'EOF'
 atYourOwnRisk = { runLuaCLI = true }

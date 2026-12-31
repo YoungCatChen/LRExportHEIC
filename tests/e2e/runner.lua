@@ -152,6 +152,11 @@ LrTasks.startAsyncTask(function()
     if rawCat and rawCat.variables then
       rawCat.variables.AgLocation_askedToEnableReverseGeocoding = true
       rawCat.variables.AgLocation_enableReverseGeocoding = false
+      local bOk, bMod = pcall(import, 'AgCatalogBackupServerMethods')
+      if bOk and bMod and bMod.kBackupPeriodicityKey then
+        rawCat.variables[bMod.kBackupPeriodicityKey] =
+          'libraryBackupPeriodicity_never'
+      end
     end
     assert(
       import('AgSdkPluginLoader').installPluginAtPath(cfg.pluginPath).enabled
@@ -341,9 +346,7 @@ LrTasks.startAsyncTask(function()
       local origSha = inspect(srcDir .. '/day1/IMG_0001.heic').sha256
       assert(origSha == manifest.files['day1/IMG_0001.heic'])
       checkHeic(srcDir .. '/day1/IMG_0001-2.heic', 320, 240, 8)
-      -- TODO(bug): checkHeic(srcDir .. '/day2/IMG_0001.heic', 320, 240, 8)
-      notes[1] =
-        '    [INFO] known bug: cross-folder sourceFolder wrote day2/IMG_0001-2.heic'
+      checkHeic(srcDir .. '/day2/IMG_0001.heic', 320, 240, 8)
     end)
 
     test('case13_legacy_export_filter', function()
@@ -365,12 +368,13 @@ LrTasks.startAsyncTask(function()
       local dir = cfg.privateWorkDir .. '/exports/c14'
       local s = { HEICUseHDR = true, HEICColorSpace = 'DisplayP3' }
       s.HEICKeepIntermediates = true
-      local ok14, err14 = LrTasks.pcall(runExport, { hdrP }, dir, s)
-      local _ = ok14
-      -- TODO(bug): assert(ok14); checkHeic(dir .. '/hdr_meta_source.heic', 480, 360, 10, 'P3', true)
-      notes[1] = '    [INFO] known bug: /private/tmp KeepIntermediates failed ('
-        .. tostring(err14)
-        .. ')'
+      runExport({ hdrP }, dir, s)
+      local output = dir .. '/hdr_meta_source.heic'
+      checkHeic(output, 480, 360, 10, 'P3', true)
+      assert(inspect(output .. '-intermediates/primary.tif').bitDepth == 16)
+      assert(
+        inspect(output .. '-intermediates/alternate-hdr.tif').bitDepth == 16
+      )
     end)
 
     local passed, failed = 0, 0

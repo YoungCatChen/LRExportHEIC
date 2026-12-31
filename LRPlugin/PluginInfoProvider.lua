@@ -1,5 +1,5 @@
 return {
-  sectionsForTopOfDialog = function(viewFactory, propertyTable)
+  sectionsForTopOfDialog = function(viewFactory)
     return {
       {
         title = LOC '$$$/LRExportHEIC/PluginInfo/Title=Export HEIC plugin',

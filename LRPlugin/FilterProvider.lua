@@ -1,75 +1,57 @@
-local ExportPlan = require 'ExportPlan'
-local HeicEncoding = require 'HeicEncoding'
-local Model = require 'Model'
-local RenderSettings = require 'RenderSettings'
-local UI = require 'UI'
-local WorkingSpace = require 'WorkingSpace'
+-- The legacy filter writes HEIC bytes to Lightroom's requested path. The
+-- file extension belongs to the enclosing export service.
+local LrPathUtils = import 'LrPathUtils'
+local Core = require 'Core'
+local Dialog = require 'Dialog'
 
----Legacy post-process action: encodes HEIF data into the path that Lightroom
----requested, so the file keeps Lightroom's extension (normally .jpg).
+local Filter = {
+  exportPresetFields = Dialog.exportPresetFields,
+  startDialog = Dialog.startFilterDialog,
+  endDialog = Dialog.endFilterDialog,
+}
 
----@param functionContext any
----@param filterContext any
-local function postProcessRenderedPhotos(functionContext, filterContext)
-  local properties = filterContext.propertyTable
-  local plan = ExportPlan.new(properties)
-
-  -- Lightroom calls filterSettings before each rendition is yielded below;
-  -- remember what it computed for that rendition.
-  local preparedByRendition = {}
-  functionContext:addCleanupHandler(function()
-    for _, prepared in pairs(preparedByRendition) do
-      prepared.workingSpace:cleanup()
-    end
-  end)
-
-  local renditionOptions = {
-    filterSettings = function(renditionToSatisfy, exportSettings)
-      local workingSpace = WorkingSpace.new(
-        renditionToSatisfy.destinationPath,
-        plan.keepIntermediates
-      )
-      preparedByRendition[renditionToSatisfy] = {
-        workingSpace = workingSpace,
-        sharedRenderSettings = RenderSettings.captureShared(exportSettings),
-      }
-      plan:applyPrimaryRenderSettings(exportSettings)
-      if plan.keepIntermediates then
-        RenderSettings.writeDump(
-          exportSettings,
-          workingSpace.primarySettingsPath
-        )
-      end
-      return workingSpace.primaryPath
-    end,
-  }
-
-  for sourceRendition, renditionToSatisfy in
-    filterContext:renditions(renditionOptions)
-  do
-    local prepared = preparedByRendition[renditionToSatisfy]
-    local succeeded, message = HeicEncoding.encode {
-      plan = plan,
-      workingSpace = prepared.workingSpace,
-      photo = sourceRendition.photo,
-      sharedRenderSettings = prepared.sharedRenderSettings,
-      renderPrimary = function()
-        return HeicEncoding.waitForRender(sourceRendition, plan.primaryProfile)
-      end,
-      outputPath = renditionToSatisfy.destinationPath,
-    }
-    renditionToSatisfy:renditionIsDone(succeeded, message)
-    preparedByRendition[renditionToSatisfy] = nil
-    if not succeeded then
-      break
-    end
-  end
+function Filter.sectionForFilterInDialog(f, p)
+  return Dialog.settingsSection(f, p, true)
 end
 
-return {
-  exportPresetFields = Model.exportPresetFields,
-  startDialog = UI.startDialog,
-  endDialog = UI.endDialog,
-  sectionForFilterInDialog = UI.sectionForFilter,
-  postProcessRenderedPhotos = postProcessRenderedPhotos,
-}
+function Filter.postProcessRenderedPhotos(context, filterContext)
+  local p = filterContext.propertyTable
+  local plan = Core.plan(p)
+  local tempDir, cleanup = Core.tempDir(context)
+  local photos, jobs = {}, {}
+  local firstSettings
+  plan.sourceKeys = {}
+  local renditions = filterContext:renditions {
+    filterSettings = function(target, settings)
+      firstSettings = firstSettings or settings
+      Core.applyRenderSettings(settings, plan, plan.primaryHDR)
+      photos[#photos + 1] = target.photo
+      if plan.keep then
+        plan.sourceKeys[Core.pathKey(target.photo:getRawMetadata 'path')] = true
+      end
+      jobs[target] = { index = #photos, settings = settings }
+      return LrPathUtils.child(
+        tempDir,
+        string.format('primary-%05d.tif', #photos)
+      )
+    end,
+  }
+  local hdr, hdrSettings =
+    Core.startHDR(photos, firstSettings or p, plan, tempDir)
+  for source, target in renditions do
+    local job = jobs[target]
+    local ok, message = Core.encodePhoto(
+      plan,
+      source,
+      hdr[job.index],
+      target.destinationPath,
+      job.settings,
+      hdrSettings,
+      tempDir
+    )
+    target:renditionIsDone(ok, not ok and tostring(message) or nil)
+  end
+  cleanup()
+end
+
+return Filter

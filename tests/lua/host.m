@@ -1,4 +1,5 @@
 // Objective-C host booting Lightroom Classic's AgKernel + AgSubstrate Lua 5.1.
+#import <AppKit/AppKit.h>
 #import <Foundation/Foundation.h>
 #include <execinfo.h>
 #include <signal.h>
@@ -6,6 +7,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include "inspector.h"
 
 typedef struct lua_State lua_State;
 typedef struct AgVersionSetupInfo {
@@ -68,18 +70,30 @@ int main(int argc, const char *argv[]) {
     snprintf(gNoPic, sizeof(gNoPic), "%s/Pictures/Lightroom", h);
     snprintf(gNoSup, sizeof(gNoSup), "%s/Library/Application Support/Adobe/Lightroom", h);
 
-    AgVersionSetupInfo v = {"202609251514-f839cde9", "15.6", 160, 0, "6.0",
+    NSString *appPath = [NSString stringWithUTF8String:argv[6]];
+    NSString *plistPath =
+        [appPath stringByAppendingPathComponent:@"Contents/Info.plist"];
+    NSDictionary *info = [NSDictionary dictionaryWithContentsOfFile:plistPath];
+    NSString *shortVer = info[@"CFBundleShortVersionString"] ?: @"15.6";
+    NSString *buildVer = info[@"CFBundleVersion"] ?: @"202609251514-f839cde9";
+    int32_t major = 15, minor = 6, rev = 0;
+    sscanf([shortVer UTF8String], "%d.%d.%d", &major, &minor, &rev);
+    AgVersionSetupInfo v = {{0}, [shortVer UTF8String], 160, 0, "6.0",
                             "LRExportHEIC_Lua_TestHost", "LTRM", "8.3",
-                            15, 6, 0, 0, -1, {0, 0, 0}};
+                            major, minor, rev, 0, -1, {0, 0, 0}};
+    strlcpy(v.build, [buildVer UTF8String], sizeof(v.build));
     AgVersionSetup_init(&v);
     KrInit();
     KrHooks_setFOpenHook(GuardedFOpen);
     AgSubstrate_init();
     AgSubstrate_setSharedDebugger(NULL);
+    [NSApplication sharedApplication];
+    [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
 
     void *u = AgLuaUniverse_createMainUniverse(NULL);
     lua_State *L = u ? AgLuaState_open(u) : NULL;
     if (!L) return 1;
+    InstallOffscreenInspector(L, kLuaGlobalsIndex);
 
     const char *ks[] = {"scriptPath", "pluginPath", "fixturesDir", "toolBin",
                         "workDir", "lrcApp", "mode", "filter"};

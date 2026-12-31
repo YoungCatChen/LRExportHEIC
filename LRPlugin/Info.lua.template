@@ -1,5 +1,6 @@
 return {
-  LrSdkVersion = 6.0,
+  LrSdkVersion = 15.0,
+  LrSdkMinimumVersion = 13.0,
   LrToolkitIdentifier = 'net.youngcat.LRExportHEIC',
   LrPluginName = LOC '$$$/LRExportHEIC/PluginName=Export HEIC',
   VERSION = { major = 1, minor = 0, revision = 0, build = 0 },

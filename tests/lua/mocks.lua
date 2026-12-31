@@ -114,13 +114,17 @@ function Mocks.install(hostConfig)
       return rawExec(cmd)
     end
     local code = state.mockEncoderExitCode
+    if type(code) == 'function' then
+      code = code(cmdStr)
+    end
     if code and code ~= 0 then
       local rawLog = cmdStr:match('%s>%s+(.+)%s+2>&1%s*$')
       if rawLog then
-        writeText(
-          unquoteShell(rawLog),
-          state.mockEncoderOutput or 'Mock error\n'
-        )
+        local text = state.mockEncoderOutput
+        if type(text) == 'function' then
+          text = text(cmdStr)
+        end
+        writeText(unquoteShell(rawLog), text or 'Mock error\n')
       end
       return code
     end
@@ -140,6 +144,9 @@ function Mocks.install(hostConfig)
       assert(call.outputPath),
       'MOCK_HEIC:' .. tostring(call.outputBitDepth)
     )
+    if state.afterEncode then
+      state.afterEncode(call)
+    end
     return 0
   end
 
@@ -152,7 +159,7 @@ function Mocks.install(hostConfig)
   local falseMt = { __index = const(const(false)) }
   local falseMod = setmetatable({ burnFiles = noop }, falseMt)
   for m in
-    ('AgLicenseInfo AgDiscBurning AgImageCommands AgVideoFileSupport'):gmatch(
+    ('AgLicenseInfo AgDiscBurning AgImageCommands AgVideoFileSupport VideoFeatures'):gmatch(
       '%S+'
     )
   do
@@ -246,7 +253,11 @@ function Mocks.install(hostConfig)
     { __index = const(const(noopMod)) }
   )
   neg.invalidateReference, neg.close = noop, noop
-  local ioMod = { defaultCameraRawCompatibilityItem = const(251658240) }
+  local ioMod = {
+    defaultCameraRawCompatibilityItem = const(251658240),
+    kCurrentRenderingVersion = 5,
+    kSuggestedMinimumSizeForAutoSettings = 1024,
+  }
   ioMod.getCameraRawMaxImageSide, ioMod.getCameraRawMaxPixelCount =
     const(65000), const(512000000)
   ioMod.openNegativeForTransformation = function(p)
@@ -254,8 +265,13 @@ function Mocks.install(hostConfig)
   end
   export('AgImageIO')(ioMod)
 
-  local expMod =
-    { initializeBatchQueue = noop, abortBatchQueueSession = const(false) }
+  local expMod = { initializeBatchQueue = noop }
+  expMod.abortBatchQueueSession = function(id)
+    if state.onAbort then
+      state.onAbort(id)
+    end
+    return false
+  end
   expMod.getCAIOptionsDefaults =
     const { contentCredentials_include_status = 'exclude' }
   expMod.getUniqueExportSessionId = function()
@@ -280,6 +296,10 @@ function Mocks.install(hostConfig)
       es.size_maxWidth, es.outputSharpeningOn
     rec.watermarkingId, state.lastWatermarkId = state.lastWatermarkId, nil
     state.renderedTasks[#state.renderedTasks + 1] = rec
+    if state.holdRender and state.holdRender(rec) then
+      state.sessions[sid][rid] = { done = false }
+      return true
+    end
     local ph = state.photosById[p.photoId]
     if ph and ph.failRender then
       state.sessions[sid][rid] =
@@ -398,10 +418,12 @@ function Mocks.install(hostConfig)
       local raw =
         tostring(p.tokens or '{{image_name}}'):gsub('{{image_[%w]+}}', stem)
       raw = raw:gsub('{{custom_token}}', ev.customString or '')
-      raw = raw:gsub(
-        '{{naming_sequenceNumber_2Digits}}',
-        string.format('%02d', ev.sequenceNumber or 1)
-      )
+      raw = raw:gsub('{{naming_sequenceNumber_(%d)Digits?}}', function(d)
+        return string.format('%0' .. d .. 'd', ev.sequenceNumber or 1)
+      end)
+      raw = raw:gsub('{{naming_operationSequence_(%d)Digits?}}', function(d)
+        return string.format('%0' .. d .. 'd', ev.operationSequence or 1)
+      end)
       local name = FU.makeSafeFileName(raw)
       local ext =
         import('LrExportSettings').extensionForFormat(p.format, extOf(ph.path))
@@ -447,13 +469,40 @@ function Mocks.install(hostConfig)
   }
 
   local LrDialogs, AgDialogs = import 'LrDialogs', import 'AgDialogs'
+  LrDialogs.stopModalWithResult = function(_, res)
+    Mocks.stoppedModalResult = res
+  end
   LrDialogs.presentModalDialog = function(args)
+    local texts = Mocks.lastStaticTexts
+    local buttons = Mocks.lastPushButtons
+    Mocks.lastStaticTexts, Mocks.lastPushButtons = {}, {}
     local ch = state.nextCollisionChoice
     ch = type(ch) == 'function' and ch(args) or ch
     state.collisionDialogCalls[#state.collisionDialogCalls + 1] =
-      { staticTexts = Mocks.lastStaticTexts, choice = ch }
-    Mocks.lastStaticTexts = {}
-    return ch == 'rename' and 'ok' or (ch or 'cancel')
+      { staticTexts = texts, pushButtons = buttons, choice = ch }
+    if ch == 'rename' then
+      return 'ok'
+    elseif not ch or ch == 'cancel' then
+      return 'cancel'
+    end
+    for _, b in ipairs(buttons) do
+      local t = lower(b.title)
+      local matchOverwrite = ch == 'overwrite'
+        and (t:find('overwrite', 1, true) or t:find('覆盖', 1, true))
+      local matchSkip = ch == 'skip'
+        and (t:find('skip', 1, true) or t:find('跳过', 1, true))
+      if (matchOverwrite or matchSkip) and b.enabled ~= false and b.action then
+        Mocks.stoppedModalResult = nil
+        b.action(b)
+        if Mocks.stoppedModalResult ~= nil then
+          return Mocks.stoppedModalResult
+        end
+      end
+    end
+    if lower(args and args.otherVerb):find(ch, 1, true) then
+      return 'other'
+    end
+    return ch
   end
   LrDialogs.attachErrorDialogToFunctionContext = noop
   AgDialogs.attachErrorDialogToFunctionContext = noop
@@ -468,7 +517,7 @@ function Mocks.install(hostConfig)
 
   local LrView = import 'LrView'
   local rawFactory = LrView.osFactory
-  Mocks.lastStaticTexts = {}
+  Mocks.lastStaticTexts, Mocks.lastPushButtons = {}, {}
   LrView.osFactory = function(...)
     local f = rawFactory(...)
     return setmetatable({}, {
@@ -480,6 +529,19 @@ function Mocks.install(hostConfig)
               Mocks.lastStaticTexts[#Mocks.lastStaticTexts + 1] = t.title
             end
             return m(f, t)
+          end
+        elseif k == 'push_button' then
+          return function(_, t)
+            local btn = m(f, t)
+            if type(t) == 'table' then
+              Mocks.lastPushButtons[#Mocks.lastPushButtons + 1] = {
+                title = t.title,
+                enabled = t.enabled,
+                action = t.action,
+                view = btn,
+              }
+            end
+            return btn
           end
         end
         return type(m) == 'function'
@@ -510,10 +572,10 @@ function Mocks.resetForTest(testRoot, fixturesDir)
     {}, {}, {}
   state.collisionDialogCalls, state.manyErrorsCalls = {}, {}
   state.nextCollisionChoice, state.realCli = 'cancel', false
-  function state:dir(rel)
+  function state.dir(_, rel)
     return Mocks.ensureDir(testRoot .. '/' .. rel)
   end
-  function state:photo(relOrAbs, failRender, preserve)
+  function state.photo(_, relOrAbs, failRender, preserve)
     state.nextPhotoId = state.nextPhotoId + 1
     local id = state.nextPhotoId
     local isAbs = relOrAbs:sub(1, 1) == '/'
@@ -537,7 +599,7 @@ function Mocks.resetForTest(testRoot, fixturesDir)
       lrPhoto = import('AgLrPhoto'):wrap(catalog, id),
     }
   end
-  Mocks.lastStaticTexts = {}
+  Mocks.lastStaticTexts, Mocks.lastPushButtons = {}, {}
   Mocks.preferences.resetPreferences()
   if Mocks.installedPluginPrefValue then
     Mocks.preferences.user.AgSdkPluginLoader_installedPluginPaths =

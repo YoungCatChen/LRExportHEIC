@@ -16,6 +16,10 @@ on:
 jobs:
   make-debug:
     runs-on: macos-latest
+    env:
+      LRC_FIXTURE_REPO: YoungCatChen/LRExportHEIC
+      LRC_FIXTURE_TAG: ci-fixtures-v1
+      LRC_VERSIONS: "15.0 15.6 16.1"
     steps:
       - name: Checkout code and all tags
         uses: actions/checkout@v4
@@ -26,17 +30,65 @@ jobs:
           fetch-depth: 0
           filter: tree:0
 
-      - name: Install lint dependencies
-        run: brew install lua luacheck stylua
+      - name: Install dependencies
+        run: brew install lua luacheck stylua zstd
 
       - name: Run linters
         run: make lint
 
-      - name: Run Swift tests
-        run: make test-lite
-
       - name: Run "make debug"
         run: make debug
+
+      - name: Check Lightroom Classic fixture key
+        id: fixture-key
+        env:
+          LRC_CI_FIXTURE_KEY: ${{ secrets.LRC_CI_FIXTURE_KEY }}
+        run: |
+          if [[ -n "$LRC_CI_FIXTURE_KEY" ]]; then
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "available=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Cache encrypted Lightroom Classic fixtures
+        if: ${{ steps.fixture-key.outputs.available == 'true' }}
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lrc-ci-cache
+          key: lrc-ci-${{ env.LRC_FIXTURE_TAG }}-${{ env.LRC_VERSIONS }}
+          restore-keys: |
+            lrc-ci-${{ env.LRC_FIXTURE_TAG }}-
+
+      - name: Run tests across Lightroom Classic versions
+        if: ${{ steps.fixture-key.outputs.available == 'true' }}
+        env:
+          LRC_CI_FIXTURE_KEY: ${{ secrets.LRC_CI_FIXTURE_KEY }}
+        run: |
+          CACHE_DIR="${RUNNER_TEMP}/lrc-ci-cache"
+          UNPACK_DIR="${RUNNER_TEMP}/lrc-ci-unpacked"
+          mkdir -p "$CACHE_DIR" "$UNPACK_DIR"
+          trap 'rm -rf "$UNPACK_DIR"' EXIT
+
+          for v in $LRC_VERSIONS; do
+            ENC_FILE="${CACHE_DIR}/lrc-${v}.tar.zst.enc"
+            if [[ ! -f "$ENC_FILE" ]]; then
+              URL="https://github.com/${LRC_FIXTURE_REPO}/releases/download/${LRC_FIXTURE_TAG}/lrc-${v}.tar.zst.enc"
+              curl -fsSL --retry 3 -o "${ENC_FILE}.tmp" "$URL"
+              mv -f "${ENC_FILE}.tmp" "$ENC_FILE"
+            fi
+
+            echo "=== Lightroom Classic ${v} ==="
+            scripts/lrc_ci_fixture.sh unpack "$ENC_FILE" "${UNPACK_DIR}/LrC-${v}.app"
+            rm -f tests/.stamps/test-lua.passed \
+                  tests/.stamps/test-bridge.passed \
+                  tests/.stamps/test-ui.passed \
+                  tests/lua/Contents/MacOS/lrc-lua-host
+            make test-lrc-lite LRC_APP="${UNPACK_DIR}/LrC-${v}.app"
+          done
+
+      - name: Run fallback tests (no fixture key)
+        if: ${{ steps.fixture-key.outputs.available != 'true' }}
+        run: make test-lite
 
   make-release-build:
     runs-on: macos-latest

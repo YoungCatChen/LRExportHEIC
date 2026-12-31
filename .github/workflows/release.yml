@@ -11,6 +11,7 @@ on:
 
 jobs:
   make-release:
+    if: ${{ github.event_name != 'release' || startsWith(github.event.release.tag_name, 'v') }}
     runs-on: macos-latest
     steps:
 

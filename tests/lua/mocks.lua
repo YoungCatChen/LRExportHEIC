@@ -152,6 +152,7 @@ function Mocks.install(hostConfig)
 
   local noopMod = setmetatable({}, { __index = const(noop) })
   local nMods = 'AgApplication AgAnalytics AgCommand AgEditExternally '
+    .. 'AgImport AgLibraryThumbnailBuilder AgPreviewStrategies '
     .. 'AgRegionMetadata AgWatermarking AgWatermarkingThreaded'
   for m in nMods:gmatch('%S+') do
     export(m)(noopMod)

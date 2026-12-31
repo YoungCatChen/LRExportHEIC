@@ -23,9 +23,12 @@
 ## Composite Targets
 
 - `make test-lite`: `test-converter` + localization and
-  versioning checks (no Lightroom Classic dependency; used in GitHub Actions).
+  versioning checks (no Lightroom Classic dependency; CI fallback when
+  `LRC_CI_FIXTURE_KEY` is unavailable).
 - `make test-lrc-lite`: `test-lite` + `test-lua` + `test-bridge` + `test-ui`
-  (~2s, safe while Lightroom Classic is open on the desktop).
+  (~2s locally, safe while Lightroom Classic is open on the desktop; runs across
+  Lightroom Classic `15.0`, `15.6`, and `16.1` in GitHub Actions via
+  `scripts/lrc_ci_fixture.sh` and the `ci-fixtures-v1` release assets).
 - `make test-all`: `test-lrc-lite` + `test-e2e`.
 
 ## Incremental Caching & Cleaning
@@ -57,6 +60,16 @@ or boot, inspect exported C symbols with `nm -gU` against `AgKernel` and
 
 Set `LRC_APP=/path/to/Lightroom.app` to select a version. Run
 `make clean-test-stamps` between versions so cached passes do not mask a run.
+
+To add a newer Lightroom Classic version (e.g. `16.2`) to GitHub Actions CI:
+
+```sh
+LRC_CI_FIXTURE_KEY="$(security find-generic-password -a LRExportHEIC -s LRC_CI_FIXTURE_KEY -w)" \
+  scripts/lrc_ci_fixture.sh pack "/path/to/LrC-16.2.app" /tmp/lrc-16.2.tar.zst.enc
+gh release upload ci-fixtures-v1 /tmp/lrc-16.2.tar.zst.enc
+```
+
+Then append `16.2` to `LRC_VERSIONS` in `.github/workflows/ci.yml`.
 
 ## Image diagnostics CLI
 

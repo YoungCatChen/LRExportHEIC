@@ -12,6 +12,11 @@ export 'AgPreferences' {
   startup = Obs.makeTable(),
   system = Obs.makeTable(),
 }
+export 'AgImageMetadataIOUtils' {
+  traceLogger = function()
+    return function() end
+  end,
+}
 export 'LrExportSession' {}
 
 local V, LV, S = import 'AgView', import 'LrView', import 'AgSectionedDialog'

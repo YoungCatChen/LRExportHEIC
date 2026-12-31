@@ -438,7 +438,7 @@ Both comparisons are required.
 
 The recipes below use widely available command-line tools and public platform
 APIs. Project-specific automation is documented separately in
-[HDR image tools](../../Tools/README.md).
+[image diagnostics CLI](../../tests/README.md#image-diagnostics-cli).
 
 ## From concepts to practice
 
@@ -838,11 +838,9 @@ None substitutes for the others.
 
 ### Project convenience automation
 
-This repository provides `Tools/analyze_hdr_image.sh` and `hdr-image-tool` to
-automate the general process above. They are conveniences, not the source of the
-model. Their outputs map directly to the container, decode, color-conversion,
-and metric steps described in this document. See
-[HDR image tools](../../Tools/README.md) for their interface.
+`tests/TestImageTool/heic-test-tool analyze` automates the inspection and
+comparison steps above. See the [image diagnostics CLI](../../tests/README.md#image-diagnostics-cli)
+for its interface.
 
 ## Common pitfalls
 

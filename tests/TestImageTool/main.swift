@@ -5,18 +5,10 @@ import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-private enum ToolError: Error, CustomStringConvertible {
-  case failed(String)
-  var description: String {
-    switch self {
-    case .failed(let m): return m
-    }
-  }
-}
-
 private struct FixtureManifest: Codable { let files: [String: String] }
 
-private struct ImageInspection: Codable {
+struct ImageInspection: Codable {
+  var renditions: Inspection?
   var path: String
   var exists = false
   var fileSize = 0
@@ -48,7 +40,7 @@ private struct ImageInspection: Codable {
   var dcFormat: String?
 }
 
-private struct WatermarkDiff: Codable {
+struct WatermarkDiff: Codable {
   let width: Int
   let height: Int
   let sdrTopRMSE: Double
@@ -57,24 +49,17 @@ private struct WatermarkDiff: Codable {
   let hdrBottomRMSE: Double
 }
 
-private let ctx = CIContext()
-private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-private let linSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
-private let pq2100 = CGColorSpace(name: CGColorSpace.itur_2100_PQ)!
-private let usage =
-  "Usage: heic-test-tool <generate-fixtures <outDir> | inspect <file...> | diff-watermark <control.heic> <watermarked.heic>>"
-
 private func sha256Hex(_ url: URL) throws -> String {
   SHA256.hash(data: try Data(contentsOf: url)).map { String(format: "%02x", $0) }.joined()
 }
 
-private func printJSON<T: Encodable>(_ v: T) throws {
+func printJSON<T: Encodable>(_ v: T) throws {
   let enc = JSONEncoder()
   enc.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
   print(String(decoding: try enc.encode(v), as: UTF8.self))
 }
 
-private func patch(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ rect: CGRect, cs: CGColorSpace = linSRGB) -> CIImage {
+private func patch(_ r: CGFloat, _ g: CGFloat, _ b: CGFloat, _ rect: CGRect, cs: CGColorSpace = linearSRGB) -> CIImage {
   CIImage(color: CIColor(red: r, green: g, blue: b, alpha: 1.0, colorSpace: cs)!).cropped(to: rect)
 }
 
@@ -83,16 +68,16 @@ private func writeFixture(
   xmpTags: [(String, Any)] = [], props: [CFString: Any] = [:]
 ) throws {
   guard
-    let cg = ctx.createCGImage(image, from: image.extent, format: format, colorSpace: cs),
+    let cg = context.createCGImage(image, from: image.extent, format: format, colorSpace: cs),
     let dst = CGImageDestinationCreateWithURL(url as CFURL, uti.identifier as CFString, 1, nil)
-  else { throw ToolError.failed("Cannot create destination \(url.path)") }
+  else { throw ToolError.cannotWriteImage("Cannot create destination \(url.path)") }
   let meta = CGImageMetadataCreateMutable()
   for (k, v) in xmpTags { _ = CGImageMetadataSetValueWithPath(meta, nil, k as CFString, v as CFTypeRef) }
   CGImageDestinationAddImageAndMetadata(dst, cg, xmpTags.isEmpty ? nil : meta, props as CFDictionary)
-  guard CGImageDestinationFinalize(dst) else { throw ToolError.failed("Finalize failed: \(url.path)") }
+  guard CGImageDestinationFinalize(dst) else { throw ToolError.cannotWriteImage("Finalize failed: \(url.path)") }
 }
 
-private func generateFixtures(in rootPath: String) throws {
+func generateFixtures(in rootPath: String) throws {
   let root = URL(fileURLWithPath: rootPath, isDirectory: true)
   let luaDir = root.appendingPathComponent("lua", isDirectory: true)
   let e2eDir = root.appendingPathComponent("e2e", isDirectory: true)
@@ -130,7 +115,7 @@ private func generateFixtures(in rootPath: String) throws {
     ["hdrtest", "layer2e2e"]
   )
   try writeFixture(
-    target, to: e2eDir.appendingPathComponent("hdr_meta_source.tif"), uti: .tiff, cs: pq2100,
+    target, to: e2eDir.appendingPathComponent("hdr_meta_source.tif"), uti: .tiff, cs: pq,
     xmpTags: [("dc:title", title), ("dc:description", desc), ("dc:rights", rights), ("dc:subject", kws as CFArray)],
     props: [
       kCGImagePropertyTIFFDictionary: [
@@ -170,25 +155,14 @@ private func generateFixtures(in rootPath: String) throws {
   try enc.encode(FixtureManifest(files: hashes)).write(to: e2eDir.appendingPathComponent("manifest.json"))
 }
 
-private func headroom(_ img: CIImage) -> Double {
-  let dec = Double(img.contentHeadroom)
-  let p: [String: Any] = [kCIInputImageKey: img, kCIInputExtentKey: CIVector(cgRect: img.extent)]
-  guard let out = CIFilter(name: "CIAreaMaximum", parameters: p)?.outputImage else { return dec }
-  var px = [Float](repeating: 0, count: 4)
-  ctx.render(
-    out, toBitmap: &px, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf,
-    colorSpace: linSRGB)
-  return max(dec, Double(max(px[0], px[1], px[2])))
-}
-
 private func metaStr(_ meta: CGImageMetadata?, _ path: String) -> String? {
   meta.flatMap { CGImageMetadataCopyStringValueWithPath($0, nil, path as CFString) as String? }
 }
 
-private func inspectFile(_ path: String) -> ImageInspection {
-  let url = URL(fileURLWithPath: path)
+func inspectFile(_ path: String) throws -> ImageInspection {
+  let url = URL(fileURLWithPath: (path as NSString).expandingTildeInPath)
   var isDir: ObjCBool = false
-  guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else {
+  guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir), !isDir.boolValue else {
     return ImageInspection(path: path)
   }
   let sz = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
@@ -250,18 +224,7 @@ private func inspectFile(_ path: String) -> ImageInspection {
       if ch > 0 { r.gainMapChannels = ch }
     }
   }
-  if let base = CIImage(contentsOf: url, options: [.applyOrientationProperty: true]) {
-    let bhr = headroom(base)
-    r.baseHeadroom = bhr
-    if let gm = CIImage(contentsOf: url, options: [.applyOrientationProperty: true, .auxiliaryHDRGainMap: true]) {
-      r.hasISOGainMap = true
-      r.gainMapWidth = r.gainMapWidth ?? Int(gm.extent.width.rounded())
-      r.gainMapHeight = r.gainMapHeight ?? Int(gm.extent.height.rounded())
-      r.hdrHeadroom = headroom(base.applyingGainMap(gm))
-    } else if bhr > 1.01 {
-      r.hdrHeadroom = bhr
-    }
-  }
+  try inspectRenditions(url.path, into: &r)
   return r
 }
 
@@ -271,10 +234,10 @@ private func regionRMSE(_ a: CIImage, _ b: CIImage, cs: CGColorSpace) -> (top: D
   var bufA = [UInt16](repeating: 0, count: w * h * 4)
   var bufB = [UInt16](repeating: 0, count: w * h * 4)
   bufA.withUnsafeMutableBytes {
-    ctx.render(a, toBitmap: $0.baseAddress!, rowBytes: w * 8, bounds: a.extent, format: .RGBA16, colorSpace: cs)
+    context.render(a, toBitmap: $0.baseAddress!, rowBytes: w * 8, bounds: a.extent, format: .RGBA16, colorSpace: cs)
   }
   bufB.withUnsafeMutableBytes {
-    ctx.render(b, toBitmap: $0.baseAddress!, rowBytes: w * 8, bounds: b.extent, format: .RGBA16, colorSpace: cs)
+    context.render(b, toBitmap: $0.baseAddress!, rowBytes: w * 8, bounds: b.extent, format: .RGBA16, colorSpace: cs)
   }
   let topEnd = h / 2
   let botStart = Int((Double(h) * 0.65).rounded())
@@ -300,7 +263,7 @@ private func regionRMSE(_ a: CIImage, _ b: CIImage, cs: CGColorSpace) -> (top: D
   return (sqrt(topSq / Double(max(topN, 1))), sqrt(botSq / Double(max(botN, 1))))
 }
 
-private func diffWatermark(_ controlPath: String, _ watermarkedPath: String) throws -> WatermarkDiff {
+func diffWatermark(_ controlPath: String, _ watermarkedPath: String) throws -> WatermarkDiff {
   let baseOpts: [CIImageOption: Any] = [.applyOrientationProperty: true]
   let gmOpts: [CIImageOption: Any] = [.applyOrientationProperty: true, .auxiliaryHDRGainMap: true]
   guard
@@ -309,22 +272,16 @@ private func diffWatermark(_ controlPath: String, _ watermarkedPath: String) thr
     let cGM = CIImage(contentsOf: URL(fileURLWithPath: controlPath), options: gmOpts),
     let wGM = CIImage(contentsOf: URL(fileURLWithPath: watermarkedPath), options: gmOpts),
     cSDR.extent.size == wSDR.extent.size
-  else { throw ToolError.failed("Cannot decode matching SDR+gainMap pair") }
+  else { throw ToolError.incompatibleImages("Cannot decode matching SDR+gainMap pair") }
   let sdr = regionRMSE(cSDR, wSDR, cs: sRGB)
-  let hdr = regionRMSE(cSDR.applyingGainMap(cGM), wSDR.applyingGainMap(wGM), cs: pq2100)
+  let hdr = regionRMSE(cSDR.applyingGainMap(cGM), wSDR.applyingGainMap(wGM), cs: pq)
   return WatermarkDiff(
     width: Int(wSDR.extent.width.rounded()), height: Int(wSDR.extent.height.rounded()),
     sdrTopRMSE: sdr.top, sdrBottomRMSE: sdr.bottom, hdrTopRMSE: hdr.top, hdrBottomRMSE: hdr.bottom)
 }
 
 do {
-  let args = Array(CommandLine.arguments.dropFirst())
-  switch args.first {
-  case "generate-fixtures" where args.count == 2: try generateFixtures(in: args[1])
-  case "inspect" where args.count >= 2: try printJSON(args.dropFirst().map(inspectFile))
-  case "diff-watermark" where args.count == 3: try printJSON(try diffWatermark(args[1], args[2]))
-  default: throw ToolError.failed(usage)
-  }
+  try runCommand(Array(CommandLine.arguments.dropFirst()))
 } catch {
   FileHandle.standardError.write(Data("error: \(error)\n".utf8))
   exit(1)

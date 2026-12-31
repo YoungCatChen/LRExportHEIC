@@ -19,24 +19,22 @@
       "preLaunchTask": "swift: Build Debug ConvertToHeic"
     },
     {
-      "type": "swift",
+      "type": "lldb",
       "request": "launch",
       "name": "Debug HDR image inspection",
-      "target": "hdr-image-tool",
-      "configuration": "debug",
+      "program": "${workspaceFolder}/tests/TestImageTool/heic-test-tool",
       "cwd": "${workspaceFolder}",
       "args": [
         "inspect",
         "${input:inputImage}"
       ],
-      "preLaunchTask": "swift: Build Debug hdr-image-tool"
+      "preLaunchTask": "Build image diagnostics"
     },
     {
-      "type": "swift",
+      "type": "lldb",
       "request": "launch",
       "name": "Debug HDR image comparison",
-      "target": "hdr-image-tool",
-      "configuration": "debug",
+      "program": "${workspaceFolder}/tests/TestImageTool/heic-test-tool",
       "cwd": "${workspaceFolder}",
       "args": [
         "compare",
@@ -45,7 +43,7 @@
         "${input:inputImage}",
         "${input:referenceImage}"
       ],
-      "preLaunchTask": "swift: Build Debug hdr-image-tool"
+      "preLaunchTask": "Build image diagnostics"
     }
   ],
   "inputs": [

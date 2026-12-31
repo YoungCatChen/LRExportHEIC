@@ -27,7 +27,7 @@ define RUN_LUA_HOST_SUITE
 		"$(LRC_APP)" "$(1)" "$(FILTER)"
 endef
 
-$(TEST_BIN): $(wildcard tests/TestImageTool/*.swift)
+$(TEST_BIN): $(wildcard tests/TestImageTool/*.swift HEIFEncoding/*.swift)
 	xcrun swiftc -O $^ -o $@
 
 $(TEST_FIXTURES_STAMP): $(TEST_BIN)

@@ -2,9 +2,10 @@ LRPLUGIN_FILES := $(shell find LRPlugin -type f | sort)
 
 ### DEBUG BUILD ###
 
-debug: \
-		build-debug/ExportHEIC.lrdevplugin \
-		build-debug/hdr-image-tool
+debug: build-debug/ExportHEIC.lrdevplugin build-debug/heic-test-tool
+
+.PHONY: tools
+tools: build-debug/heic-test-tool
 
 clean-debug:
 	rm -rf ./build-debug ./.build
@@ -18,21 +19,7 @@ clean-debug:
 	@test -x $@
 	@touch -c $@
 
-.build/debug/hdr-image-tool: \
-		Package.swift \
-		Package.resolved \
-		$(wildcard Tools/HDRImageTool/*.swift) \
-		$(wildcard HEIFEncoding/*) \
-		.build/debug/ConvertToHeic
-	swift build --configuration debug --product hdr-image-tool
-	@test -x $@
-	@touch -c $@
-
 build-debug/ConvertToHeic: .build/debug/ConvertToHeic
-	mkdir -p $(@D)
-	cd $(@D) && ln -s -f ../$< ./
-
-build-debug/hdr-image-tool: .build/debug/hdr-image-tool
 	mkdir -p $(@D)
 	cd $(@D) && ln -s -f ../$< ./
 
@@ -133,18 +120,17 @@ release: build-release/ExportHEIC.lrplugin.zip
 
 ### MISC
 
-LUA_FILES := $(shell git ls-files --cached --others --exclude-standard \
-	-- '*.lua' '*.lua.template' | sort)
-SWIFT_FILES := $(shell git ls-files --cached --others --exclude-standard \
-	-- '*.swift' | sort)
-SHELL_FILES := $(shell git ls-files --cached --others --exclude-standard \
-	-- '*.sh' | sort)
+# Include untracked sources during development and ignore deleted tracked files.
+source_files = $(sort $(wildcard $(shell git ls-files --cached --others --exclude-standard -- $(1))))
+LUA_FILES := $(call source_files,'*.lua' '*.lua.template')
+SWIFT_FILES := $(call source_files,'*.swift')
+SHELL_FILES := $(call source_files,'*.sh')
 
 lint:
 	stylua --check --verify $(LUA_FILES)
 	luac -p $(LUA_FILES)
 	swift format lint --strict $(SWIFT_FILES)
-	bash -n $(SHELL_FILES)
+	@for f in $(SHELL_FILES); do bash -n "$$f" || exit 1; done
 	git diff --check
 
 fmt:
@@ -157,3 +143,7 @@ clean: clean-debug clean-release clean-tests
 	clean clean-debug clean-release
 
 include tests/Makefile
+
+build-debug/heic-test-tool: $(TEST_BIN)
+	mkdir -p $(@D)
+	ln -sfn ../$(TEST_BIN) $@

@@ -6,8 +6,7 @@ let package = Package(
   name: "LRExportHEIC",
   platforms: [.macOS("15.0")],
   products: [
-    .executable(name: "ConvertToHeic", targets: ["ConvertToHeic"]),
-    .executable(name: "hdr-image-tool", targets: ["HDRImageTool"]),
+    .executable(name: "ConvertToHeic", targets: ["ConvertToHeic"])
   ],
   dependencies: [
     .package(
@@ -23,11 +22,6 @@ let package = Package(
         .product(name: "ArgumentParser", package: "swift-argument-parser"),
       ],
       path: "ConvertToHeic"
-    ),
-    .executableTarget(
-      name: "HDRImageTool",
-      dependencies: ["HEIFEncoding"],
-      path: "Tools/HDRImageTool"
     ),
     .target(
       name: "HEIFEncoding",

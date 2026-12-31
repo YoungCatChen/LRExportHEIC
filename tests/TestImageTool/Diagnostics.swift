@@ -1,10 +1,9 @@
 import CoreGraphics
 import CoreImage
 import Foundation
-import HEIFEncoding
 import ImageIO
 
-private enum ToolError: Error, CustomStringConvertible {
+enum ToolError: Error, CustomStringConvertible {
   case invalidArguments(String)
   case cannotReadImage(String)
   case cannotWriteImage(String)
@@ -21,7 +20,7 @@ private enum ToolError: Error, CustomStringConvertible {
   }
 }
 
-private enum ImageKind: String, Codable {
+enum ImageKind: String, Codable {
   case sdr = "SDR"
   case nativeHDR = "Native HDR"
   case adaptiveHDR = "Adaptive HDR"
@@ -39,7 +38,7 @@ private enum RenditionChoice: String {
   case both
 }
 
-private struct PixelStatistics: Codable {
+struct PixelStatistics: Codable {
   let meanRGB: Double
   let minimumRGB: Double
   let maximumRGB: Double
@@ -49,7 +48,7 @@ private struct PixelStatistics: Codable {
   let lumaAtLeast99Percent: Double
 }
 
-private struct Inspection: Codable {
+struct Inspection: Codable {
   let path: String
   let fileType: String
   let kind: ImageKind
@@ -113,13 +112,12 @@ private struct ImageDocument {
   let gainMap: CIImage?
 }
 
-private final class HDRImageAnalyzer {
-  private let context = CIContext()
-  private let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
-  private let linearSRGB = CGColorSpace(
-    name: CGColorSpace.extendedLinearSRGB)!
-  private let pq = CGColorSpace(name: CGColorSpace.itur_2100_PQ)!
+let context = CIContext()
+let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+let linearSRGB = CGColorSpace(name: CGColorSpace.extendedLinearSRGB)!
+let pq = CGColorSpace(name: CGColorSpace.itur_2100_PQ)!
 
+private final class HDRImageAnalyzer {
   func load(_ path: String) throws -> ImageDocument {
     let url = expandedURL(path)
     let options: [CIImageOption: Any] = [.applyOrientationProperty: true]
@@ -214,10 +212,23 @@ private final class HDRImageAnalyzer {
       sdrStatistics: sdrStatistics)
   }
 
+  func inspectForTests(_ document: ImageDocument, into result: inout ImageInspection) throws {
+    let details = try inspect(document)
+    result.renditions = details
+    result.baseHeadroom = Double(max(contentHeadroom(document.base), maximumLinearComponent(document.base)))
+    if let hdr = document.hdr {
+      result.hdrHeadroom = Double(max(contentHeadroom(hdr), maximumLinearComponent(hdr)))
+    }
+    result.hasISOGainMap = result.hasISOGainMap || details.hasGainMap
+    result.gainMapWidth = result.gainMapWidth ?? details.gainMapWidth
+    result.gainMapHeight = result.gainMapHeight ?? details.gainMapHeight
+    result.gainMapChannels = result.gainMapChannels ?? details.gainMapChannels
+  }
+
   func compare(
     _ first: ImageDocument,
     _ second: ImageDocument,
-    choice: RenditionChoice
+    choice: RenditionChoice, linearSDR: Bool = false
   ) throws -> ComparisonReport {
     var metrics: [ComparisonMetrics] = []
     let wantsSDR = choice == .auto || choice == .sdr || choice == .both
@@ -229,8 +240,8 @@ private final class HDRImageAnalyzer {
           firstSDR,
           secondSDR,
           rendition: .sdr,
-          colorSpace: sRGB,
-          domain: "sRGB encoded RGB, UInt16 normalized [0,1]"))
+          colorSpace: linearSDR ? linearSRGB : sRGB,
+          domain: linearSDR ? "Linear sRGB, UInt16 normalized [0,1]" : "sRGB encoded RGB, UInt16 normalized [0,1]"))
     } else if choice == .sdr || choice == .both {
       throw ToolError.incompatibleImages(
         "Both inputs must expose an SDR rendition")
@@ -269,32 +280,32 @@ private final class HDRImageAnalyzer {
   func extract(
     _ document: ImageDocument,
     outputDirectory: URL,
-    force: Bool
+    force: Bool, tiff: Bool
   ) throws {
     try FileManager.default.createDirectory(
       at: outputDirectory,
       withIntermediateDirectories: true)
 
     if let sdr = document.sdr {
-      try writePNG(
+      try writeLayer(
         sdr,
-        to: outputDirectory.appendingPathComponent("primary-sdr.png"),
+        to: outputDirectory.appendingPathComponent(tiff ? "primary-sdr.tif" : "primary-sdr.png"),
         format: .RGBA8,
         colorSpace: sRGB,
         force: force)
     }
     if let gainMap = document.gainMap {
-      try writePNG(
+      try writeLayer(
         gainMap,
-        to: outputDirectory.appendingPathComponent("gain-map.png"),
+        to: outputDirectory.appendingPathComponent(tiff ? "gain-map.tif" : "gain-map.png"),
         format: .RGBA8,
         colorSpace: sRGB,
         force: force)
     }
     if let hdr = document.hdr {
-      try writePNG(
+      try writeLayer(
         hdr,
-        to: outputDirectory.appendingPathComponent("hdr-pq.png"),
+        to: outputDirectory.appendingPathComponent(tiff ? "hdr-pq.tif" : "hdr-pq.png"),
         format: .RGBA16,
         colorSpace: pq,
         force: force)
@@ -589,7 +600,7 @@ private final class HDRImageAnalyzer {
     return (data, width, height)
   }
 
-  private func writePNG(
+  private func writeLayer(
     _ image: CIImage,
     to url: URL,
     format: CIFormat,
@@ -598,6 +609,10 @@ private final class HDRImageAnalyzer {
   ) throws {
     try refuseOverwrite(url, force: force)
     do {
+      if url.pathExtension == "tif" {
+        try context.writeTIFFRepresentation(of: image, to: url, format: .RGBA16, colorSpace: colorSpace, options: [:])
+        return
+      }
       try context.writePNGRepresentation(
         of: image,
         to: url,
@@ -626,14 +641,10 @@ private final class HDRImageAnalyzer {
   }
 
   private func refuseOverwrite(_ url: URL, force: Bool) throws {
-    guard !FileManager.default.fileExists(atPath: url.path) else {
-      if force {
-        try FileManager.default.removeItem(at: url)
-        return
-      }
-      throw ToolError.cannotWriteImage(
-        "Refusing to overwrite existing file: \(url.path)")
-    }
+    var directory: ObjCBool = false
+    guard FileManager.default.fileExists(atPath: url.path, isDirectory: &directory) else { return }
+    guard force, !directory.boolValue else { throw ToolError.cannotWriteImage("Refusing to overwrite: \(url.path)") }
+    try FileManager.default.removeItem(at: url)
   }
 
   private func fileType(_ url: URL) -> String {
@@ -660,9 +671,13 @@ private func parseArguments(
   var index = 0
   while index < values.count {
     let value = values[index]
+    if value == "--" {
+      result.positionals.append(contentsOf: values.dropFirst(index + 1))
+      break
+    }
     if value.hasPrefix("--") {
       let nameAndValue = value.dropFirst(2).split(
-        separator: "=", maxSplits: 1
+        separator: "=", maxSplits: 1, omittingEmptySubsequences: false
       ).map(String.init)
       let name = nameAndValue[0]
       if valueOptions.contains(name) {
@@ -689,13 +704,6 @@ private func parseArguments(
     index += 1
   }
   return result
-}
-
-private func printJSON<T: Encodable>(_ value: T) throws {
-  let encoder = JSONEncoder()
-  encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
-  let data = try encoder.encode(value)
-  print(String(decoding: data, as: UTF8.self))
 }
 
 private func printInspection(_ value: Inspection) {
@@ -769,65 +777,133 @@ private func printComparison(_ value: ComparisonReport) {
   }
 }
 
+private let analyzer = HDRImageAnalyzer()
+
+func inspectRenditions(_ path: String, into result: inout ImageInspection) throws {
+  guard let document = try? analyzer.load(path) else { return }
+  try analyzer.inspectForTests(document, into: &result)
+}
+
+private func externalSummary(_ path: String) throws {
+  let url = expandedURL(path)
+  var commands = [
+    ["file", url.path],
+    [
+      "exiftool", "-G1", "-a", "-s", "-n", "-FileType", "-ImageWidth", "-ImageHeight", "-BitsPerSample",
+      "-ProfileDescription", "-ColorPrimaries", "-TransferCharacteristics", "-MatrixCoefficients",
+      "-VideoFullRangeFlag", "-ImagePixelDepth", "-MajorBrand", "-CompatibleBrands", "-PrimaryItemReference",
+      "-NumberOfImages", "-MPImageType", "-Copyright", url.path,
+    ],
+  ]
+  switch url.pathExtension.lowercased() {
+  case "heic", "heif", "hif", "avif": commands.append(["heif-info", url.path])
+  case "jxl": commands.append(["jxlinfo", url.path])
+  default: break
+  }
+  for args in commands {
+    let search = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/bin:/bin"
+    guard
+      let executable = search.split(separator: ":").map({
+        URL(fileURLWithPath: String($0)).appendingPathComponent(args[0])
+      }).first(where: { FileManager.default.isExecutableFile(atPath: $0.path) })
+    else { continue }
+    let process = Process()
+    process.executableURL = executable
+    process.arguments = Array(args.dropFirst())
+    try process.run()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+      throw ToolError.cannotReadImage("\(args[0]) exited with \(process.terminationStatus)")
+    }
+  }
+}
+
+private struct Analysis: Encodable {
+  let inputA: ImageInspection
+  let inputB: ImageInspection
+  let comparison: ComparisonReport
+}
+
 private func usage() -> String {
   """
   Usage:
-    hdr-image-tool inspect [--json] IMAGE
-    hdr-image-tool extract [--force] --output-dir DIR IMAGE
-    hdr-image-tool compare [--json] [--rendition auto|sdr|hdr|both] IMAGE_A IMAGE_B
-    hdr-image-tool encode-heic [--force] --sdr IMAGE --hdr IMAGE --output FILE [--output-bit-depth 8|10] [--quality 0.0...1.0]
-    hdr-image-tool verify-heic [--json] --sdr-reference IMAGE --hdr-reference IMAGE OUTPUT
+    heic-test-tool generate-fixtures DIR
+    heic-test-tool inspect IMAGE...  (always a JSON array)
+    heic-test-tool analyze [--json] [--rendition auto|sdr|hdr|both] IMAGE [IMAGE_B]
+    heic-test-tool extract [--force] [--tiff] --output-dir DIR IMAGE
+    heic-test-tool compare [--json] [--linear-sdr] [--rendition auto|sdr|hdr|both] IMAGE_A IMAGE_B
+    heic-test-tool diff-watermark CONTROL WATERMARKED
+    heic-test-tool encode-heic [--force] --sdr IMAGE --hdr IMAGE --output FILE [--output-bit-depth 8|10] [--quality 0.0...1.0]
+    heic-test-tool verify-heic [--json] --sdr-reference IMAGE --hdr-reference IMAGE OUTPUT
 
   Comparisons never resize, crop, or implicitly tone-map an image.
   """
 }
 
-private func run() throws {
-  var arguments = Array(CommandLine.arguments.dropFirst())
-  guard let command = arguments.first else {
+func runCommand(_ args: [String]) throws {
+  guard let command = args.first else {
     throw ToolError.invalidArguments(usage())
   }
-  arguments.removeFirst()
-  if command == "help" || command == "--help" || command == "-h" {
-    print(usage())
-    return
-  }
-
-  let analyzer = HDRImageAnalyzer()
+  let arguments = Array(args.dropFirst())
   switch command {
+  case "help", "--help", "-h":
+    print(usage())
+  case "generate-fixtures":
+    guard arguments.count == 1 else {
+      throw ToolError.invalidArguments("generate-fixtures requires an output directory")
+    }
+    try generateFixtures(in: arguments[0])
+  case "diff-watermark":
+    guard arguments.count == 2 else { throw ToolError.invalidArguments("diff-watermark requires two images") }
+    try printJSON(diffWatermark(arguments[0], arguments[1]))
   case "inspect":
     let parsed = try parseArguments(
       arguments,
       valueOptions: [],
-      allowedFlags: ["json"])
-    guard parsed.positionals.count == 1 else {
-      throw ToolError.invalidArguments("inspect requires exactly one image")
-    }
-    let inspection = try analyzer.inspect(
-      analyzer.load(parsed.positionals[0]))
-    if parsed.flags.contains("json") {
-      try printJSON(inspection)
-    } else {
-      printInspection(inspection)
-    }
+      allowedFlags: [])
+    guard !parsed.positionals.isEmpty else { throw ToolError.invalidArguments("inspect requires an image") }
+    try printJSON(parsed.positionals.map(inspectFile))
 
-  case "compare":
+  case "compare", "analyze":
     let parsed = try parseArguments(
       arguments,
       valueOptions: ["rendition"],
-      allowedFlags: ["json"])
-    guard parsed.positionals.count == 2 else {
-      throw ToolError.invalidArguments("compare requires exactly two images")
+      allowedFlags: ["json", "linear-sdr"])
+    let inputs = parsed.positionals
+    guard inputs.count == 2 || (command == "analyze" && inputs.count == 1) else {
+      throw ToolError.invalidArguments(usage())
     }
     let choiceName = parsed.options["rendition"] ?? "auto"
     guard let choice = RenditionChoice(rawValue: choiceName) else {
       throw ToolError.invalidArguments(
         "Invalid rendition: \(choiceName)")
     }
+    if command == "analyze" {
+      let inspections = try inputs.map { path in
+        let info = try inspectFile(path)
+        guard let details = info.renditions else { throw ToolError.cannotReadImage(path) }
+        if !parsed.flags.contains("json") {
+          printInspection(details)
+          try externalSummary(path)
+        }
+        return info
+      }
+      if inputs.count == 1 {
+        if parsed.flags.contains("json") { try printJSON(inspections[0]) }
+        return
+      }
+      if parsed.flags.contains("json") {
+        let report = try analyzer.compare(
+          analyzer.load(inputs[0]), analyzer.load(inputs[1]), choice: choice,
+          linearSDR: parsed.flags.contains("linear-sdr"))
+        try printJSON(Analysis(inputA: inspections[0], inputB: inspections[1], comparison: report))
+        return
+      }
+    }
     let report = try analyzer.compare(
       analyzer.load(parsed.positionals[0]),
       analyzer.load(parsed.positionals[1]),
-      choice: choice)
+      choice: choice, linearSDR: parsed.flags.contains("linear-sdr"))
     if parsed.flags.contains("json") {
       try printJSON(report)
     } else {
@@ -838,7 +914,7 @@ private func run() throws {
     let parsed = try parseArguments(
       arguments,
       valueOptions: ["output-dir"],
-      allowedFlags: ["force"])
+      allowedFlags: ["force", "tiff"])
     guard parsed.positionals.count == 1,
       let outputPath = parsed.options["output-dir"]
     else {
@@ -849,7 +925,7 @@ private func run() throws {
     try analyzer.extract(
       analyzer.load(parsed.positionals[0]),
       outputDirectory: outputURL,
-      force: parsed.flags.contains("force"))
+      force: parsed.flags.contains("force"), tiff: parsed.flags.contains("tiff"))
     print("Extracted renditions to: \(outputURL.path)")
 
   case "encode-heic":
@@ -918,12 +994,4 @@ private func run() throws {
     throw ToolError.invalidArguments(
       "Unknown command: \(command)\n\n\(usage())")
   }
-}
-
-do {
-  try run()
-} catch {
-  FileHandle.standardError.write(
-    Data("error: \(error)\n".utf8))
-  exit(1)
 }

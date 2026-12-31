@@ -16,7 +16,7 @@ jobs:
     steps:
 
       - name: Checkout code and all tags
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # `update_version.sh` will need all the tags.
           # Why not just "fetch-tags: 1"? See
@@ -48,7 +48,7 @@ jobs:
         run: make release
 
       - name: Upload the built package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           path: build-release/ExportHEIC.lrplugin.zip
           name: ExportHEIC.lrplugin.zip
@@ -56,6 +56,6 @@ jobs:
 
       - name: Associate the built package to the release, if any
         if: ${{ github.event_name == 'release' }}
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           files: build-release/ExportHEIC.lrplugin.zip

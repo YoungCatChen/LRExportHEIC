@@ -22,7 +22,7 @@ jobs:
       LRC_VERSIONS: "15.0 15.6 16.1"
     steps:
       - name: Checkout code and all tags
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           # `update_version.sh` will need all the tags.
           # Why not just "fetch-tags: 1"? See
@@ -52,7 +52,7 @@ jobs:
 
       - name: Cache encrypted Lightroom Classic fixtures
         if: ${{ steps.fixture-key.outputs.available == 'true' }}
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/lrc-ci-cache
           key: lrc-ci-${{ env.LRC_FIXTURE_TAG }}-${{ env.LRC_VERSIONS }}
@@ -94,7 +94,7 @@ jobs:
     runs-on: macos-latest
     steps:
       - name: Checkout code and all tags
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
           filter: tree:0
